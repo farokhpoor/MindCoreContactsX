@@ -102,4 +102,39 @@ class ContactPersistenceUnitTest {
         assertEquals("ali@example.com", restored.email)
         assertEquals("Met at Android conference", restored.notes)
     }
+
+    @Test
+    fun testContactTypeConvertersRoundtripAndResilience() {
+        val converters = com.mindcorecontactsx.core.database.ContactTypeConverters()
+        val fields = listOf(
+            com.mindcorecontactsx.core.model.ContactField(
+                contactId = "c1",
+                mimeType = com.mindcorecontactsx.core.model.ContactMimeTypes.PHONE,
+                rawValue = "09123456789",
+                isPrimary = true
+            )
+        )
+        val links = listOf(
+            com.mindcorecontactsx.core.model.SourceLink(
+                contactId = "c1",
+                sourceId = "acc_local",
+                rawContactId = 42L,
+                lookupKey = "42i1"
+            )
+        )
+
+        val encodedFields = converters.fromContactFieldList(fields)
+        val decodedFields = converters.toContactFieldList(encodedFields)
+        assertEquals(1, decodedFields.size)
+        assertEquals("09123456789", decodedFields.first().rawValue)
+
+        val encodedLinks = converters.fromSourceLinkList(links)
+        val decodedLinks = converters.toSourceLinkList(encodedLinks)
+        assertEquals(1, decodedLinks.size)
+        assertEquals(42L, decodedLinks.first().rawContactId)
+
+        assertTrue(converters.toContactFieldList(null).isEmpty())
+        assertTrue(converters.toContactFieldList("not-valid-json").isEmpty())
+        assertTrue(converters.toSourceLinkList("").isEmpty())
+    }
 }

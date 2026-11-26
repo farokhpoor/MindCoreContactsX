@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.kotlin.ksp)
 }
 
 android {
@@ -89,7 +90,7 @@ dependencies {
     // Room & Security
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
-    // Note: room-compiler will be used via reflection/annotation Processor or KSP
+    ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.security.crypto)
 

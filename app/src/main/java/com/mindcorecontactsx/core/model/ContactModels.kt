@@ -1,5 +1,7 @@
 package com.mindcorecontactsx.core.model
 
+import androidx.room.Entity
+import androidx.room.PrimaryKey
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
@@ -73,16 +75,17 @@ data class RawContact(
 )
 
 /**
- * Unified, serializable Contact data class with first-class fields for
- * [name], [phone], [email], and [notes] to support local, database, and backup persistence.
+ * Unified, serializable Room Entity Contact data class with first-class fields for
+ * [name], [phone], [email], and [notes] to support local SQLite, database, and backup persistence.
  */
 @Serializable
+@Entity(tableName = "contacts")
 data class Contact(
     val name: String = "",
     val phone: String = "",
     val email: String = "",
     val notes: String = "",
-    val id: String = UUID.randomUUID().toString(),
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val displayName: String = name,
     val normalizedName: String = (displayName.ifBlank { name }).lowercase(),
     val fields: List<ContactField> = emptyList(),
