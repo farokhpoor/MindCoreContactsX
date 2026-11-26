@@ -1,0 +1,12 @@
+# چک‌لیست انتشار
+- [ ] Build clean و lint و unit/instrumentation موفق
+- [ ] تست migration و restore بین دستگاه‌ها
+- [ ] بررسی crypto و dependency و secret scan
+- [ ] تست regression و مجوز و عملکرد
+- [ ] مخزن private و commit/tag مشخص
+- [ ] FULL بدون secrets؛ PATCH با base commit در صورت وجود
+- [ ] APK با نوع امضا مشخص؛ AAB در صورت نیاز
+- [ ] SHA256 همه خروجی‌ها و بررسی hash
+- [ ] TEST-REPORT و PHASE-REPORT و CHANGELOG و KNOWN_ISSUES
+- [ ] راهنمای rollback بدون downgrade مخرب دیتابیس
+- [ ] انتشار فقط پس از پذیرش واقعی دستگاه
