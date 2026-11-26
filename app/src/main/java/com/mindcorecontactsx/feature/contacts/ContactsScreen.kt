@@ -424,6 +424,3 @@ fun ContactItemCard(
         }
     }
 }
-        }
-    }
-}
