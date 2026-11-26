@@ -60,7 +60,13 @@ import com.mindcorecontactsx.core.designsystem.DarkTertiary
 import com.mindcorecontactsx.core.designsystem.SafeguardGreenGradient
 
 @Composable
-fun BackupRestoreScreen(viewModel: BackupViewModel) {
+fun BackupRestoreScreen(
+    viewModel: BackupViewModel,
+    requireBiometricForBackup: Boolean = false,
+    onRequestBiometricConfirmation: (actionSubtitle: String, onConfirmed: () -> Unit) -> Unit = { _, onConfirmed ->
+        onConfirmed()
+    }
+) {
     val state by viewModel.uiState.collectAsState()
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
@@ -137,7 +143,11 @@ fun BackupRestoreScreen(viewModel: BackupViewModel) {
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "محافظت هویت بیومتریک و ژورنال تغییرات آماده است",
+                        text = if (requireBiometricForBackup) {
+                            "تأیید هویت بیومتریک قبل از هر عملیات بک‌آپ و بازیابی فعال است"
+                        } else {
+                            "محافظت هویت بیومتریک و ژورنال تغییرات آماده است"
+                        },
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -200,7 +210,15 @@ fun BackupRestoreScreen(viewModel: BackupViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
-                        onClick = { viewModel.createEncryptedBackup(password) },
+                        onClick = {
+                            if (requireBiometricForBackup) {
+                                onRequestBiometricConfirmation("تأیید بیومتریک جهت ایجاد پشتیبان رمزنگاری‌شده") {
+                                    viewModel.createEncryptedBackup(password)
+                                }
+                            } else {
+                                viewModel.createEncryptedBackup(password)
+                            }
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp),
@@ -225,7 +243,15 @@ fun BackupRestoreScreen(viewModel: BackupViewModel) {
                     }
 
                     OutlinedButton(
-                        onClick = { viewModel.restoreBackup(password) },
+                        onClick = {
+                            if (requireBiometricForBackup) {
+                                onRequestBiometricConfirmation("تأیید بیومتریک جهت بازیابی اطلاعات از بک‌آپ") {
+                                    viewModel.restoreBackup(password)
+                                }
+                            } else {
+                                viewModel.restoreBackup(password)
+                            }
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp),

@@ -1,11 +1,10 @@
 package com.mindcorecontactsx
 
 import android.os.Bundle
+import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -19,14 +18,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.filled.Contacts
-import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,36 +34,47 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.mindcorecontactsx.core.designsystem.GlassBorderMint
+import com.mindcorecontactsx.core.designsystem.GoldAccent
 import com.mindcorecontactsx.core.designsystem.LockScreenOverlay
 import com.mindcorecontactsx.core.designsystem.MindCoreContactsXTheme
-import com.mindcorecontactsx.core.designsystem.NeonMint
+import com.mindcorecontactsx.core.designsystem.SecuritySettingsSheet
+import com.mindcorecontactsx.core.security.AuthMethod
 import com.mindcorecontactsx.core.security.BiometricAuthManager
+import com.mindcorecontactsx.core.security.BiometricAuthResult
+import com.mindcorecontactsx.core.security.SecuritySessionUiState
+import com.mindcorecontactsx.core.security.SecuritySessionViewModel
 import com.mindcorecontactsx.feature.backup.BackupRestoreScreen
 import com.mindcorecontactsx.feature.backup.BackupViewModel
 import com.mindcorecontactsx.feature.contacts.ContactsScreen
@@ -83,6 +94,7 @@ import com.mindcorecontactsx.feature.vault.VaultViewModel
 
 class MainActivity : FragmentActivity() {
 
+    private val securityViewModel: SecuritySessionViewModel by viewModels()
     private val contactsViewModel: ContactsViewModel by viewModels()
     private val healthViewModel: HealthViewModel by viewModels()
     private val groupsViewModel: GroupsViewModel by viewModels()
@@ -98,32 +110,138 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         biometricAuthManager = BiometricAuthManager(this)
 
+        // Lifecycle-aware background auto-lock & biometric status refresh
+        lifecycle.addObserver(
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_STOP -> securityViewModel.onAppBackgrounded()
+                    Lifecycle.Event.ON_START -> securityViewModel.onAppForegrounded()
+                    else -> Unit
+                }
+            }
+        )
+
         setContent {
             MindCoreContactsXTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    var isUnlocked by remember { mutableStateOf(false) }
-                    var authErrorMessage by remember { mutableStateOf<String?>(null) }
+                    val securityState by securityViewModel.uiState.collectAsState()
+                    var showSecuritySettings by remember { mutableStateOf(false) }
+                    var autoPromptedForCurrentLock by remember { mutableStateOf(false) }
+                    var pendingStepUpAction by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+                    var stepUpPasscodeInput by remember { mutableStateOf("") }
 
-                    fun triggerAuth() {
-                        if (biometricAuthManager.canAuthenticate()) {
-                            biometricAuthManager.promptBiometricAuth(
-                                activity = this@MainActivity,
-                                onSuccess = {
-                                    isUnlocked = true
-                                    authErrorMessage = null
-                                },
-                                onError = { err ->
-                                    authErrorMessage = err
-                                }
-                            )
+                    // Enforce FLAG_SECURE when screenshot protection is enabled in security settings
+                    LaunchedEffect(securityState.config.preventScreenshots) {
+                        if (securityState.config.preventScreenshots) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                         } else {
-                            // If biometric/credential isn't set up on device, grant access
-                            isUnlocked = true
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                         }
                     }
 
-                    LaunchedEffect(Unit) {
-                        triggerAuth()
+                    fun triggerAppBiometricAuth() {
+                        securityViewModel.refreshBiometricStatus()
+                        biometricAuthManager.authenticate(
+                            activity = this@MainActivity,
+                            title = "احراز هویت امن",
+                            subtitle = "ورود به برنامه MindCore Contacts X",
+                            description = "برای دسترسی به مخاطبین و داده‌های رمزنگاری‌شده هویت خود را تأیید کنید",
+                            preferCryptoBinding = securityState.config.useCryptoObjectBinding
+                        ) { result ->
+                            securityViewModel.onBiometricAuthResult(result, forVault = false)
+                        }
+                    }
+
+                    fun triggerVaultBiometricAuth() {
+                        securityViewModel.refreshBiometricStatus()
+                        if (!securityState.biometricStatus.canUseSystemPrompt) {
+                            showSecuritySettings = true
+                            return
+                        }
+                        biometricAuthManager.authenticate(
+                            activity = this@MainActivity,
+                            title = "بازگشایی صندوق خصوصی",
+                            subtitle = "تأیید هویت بیومتریک اختصاصی Private Vault",
+                            description = "برای مشاهده مخاطبین مخفی هویت خود را مجدداً تأیید کنید",
+                            preferCryptoBinding = securityState.config.useCryptoObjectBinding
+                        ) { result ->
+                            securityViewModel.onBiometricAuthResult(result, forVault = true)
+                        }
+                    }
+
+                    fun triggerStepUpBiometricConfirmation(
+                        actionSubtitle: String,
+                        onConfirmed: () -> Unit
+                    ) {
+                        if (!securityState.biometricStatus.canUseSystemPrompt) {
+                            if (securityState.config.hasFallbackPasscode) {
+                                stepUpPasscodeInput = ""
+                                pendingStepUpAction = actionSubtitle to onConfirmed
+                            } else {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "برای حفاظت از بک‌آپ، لطفاً بیومتریک یا رمز پشتیبان را در تنظیمات امنیتی فعال کنید.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                showSecuritySettings = true
+                            }
+                            return
+                        }
+                        biometricAuthManager.authenticate(
+                            activity = this@MainActivity,
+                            title = "تأیید عملیات حساس",
+                            subtitle = actionSubtitle,
+                            description = "برای ادامه عملیات رمزنگاری/بازیابی، اثر انگشت یا قفل دستگاه را تأیید کنید",
+                            preferCryptoBinding = securityState.config.useCryptoObjectBinding
+                        ) { result ->
+                            when (result) {
+                                is BiometricAuthResult.Success -> onConfirmed()
+                                is BiometricAuthResult.Error -> {
+                                    Toast.makeText(this@MainActivity, result.message, Toast.LENGTH_SHORT).show()
+                                }
+                                BiometricAuthResult.FailedAttempt -> {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "احراز هویت ناموفق بود",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                BiometricAuthResult.KeyInvalidated -> {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "کلید امنیتی بازنشانی شد؛ لطفاً دوباره تأیید کنید.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                BiometricAuthResult.Cancelled -> Unit
+                            }
+                        }
+                    }
+
+                    fun launchDeviceBiometricEnrollment() {
+                        try {
+                            startActivity(biometricAuthManager.createEnrollBiometricIntent())
+                        } catch (_: Exception) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "امکان باز کردن صفحه تنظیمات امنیتی سیستم وجود ندارد.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+
+                    // Reset prompt flag whenever app unlocks, and auto-trigger prompt once per lock cycle
+                    LaunchedEffect(securityState.isUnlocked, securityState.biometricStatus) {
+                        if (securityState.isUnlocked) {
+                            autoPromptedForCurrentLock = false
+                        } else if (
+                            !autoPromptedForCurrentLock &&
+                            securityState.biometricStatus.canUseSystemPrompt &&
+                            !securityState.isLockedOut
+                        ) {
+                            autoPromptedForCurrentLock = true
+                            triggerAppBiometricAuth()
+                        }
                     }
 
                     Surface(
@@ -131,12 +249,10 @@ class MainActivity : FragmentActivity() {
                         color = MaterialTheme.colorScheme.background
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
-                            AnimatedVisibility(
-                                visible = isUnlocked,
-                                enter = fadeIn(),
-                                exit = fadeOut()
-                            ) {
+                            // Fail-closed gate: only compose application data screens once unlocked
+                            if (securityState.isUnlocked) {
                                 MainAppScaffold(
+                                    securityState = securityState,
                                     contactsViewModel = contactsViewModel,
                                     healthViewModel = healthViewModel,
                                     groupsViewModel = groupsViewModel,
@@ -145,18 +261,108 @@ class MainActivity : FragmentActivity() {
                                     backupViewModel = backupViewModel,
                                     smsViewModel = smsViewModel,
                                     autoResponderViewModel = autoResponderViewModel,
-                                    onLockClick = { isUnlocked = false }
+                                    onLockClick = { securityViewModel.lockNow() },
+                                    onSecuritySettingsClick = { showSecuritySettings = true },
+                                    onRequestVaultUnlock = { triggerVaultBiometricAuth() },
+                                    onUnlockVaultWithPasscode = { passcode ->
+                                        securityViewModel.unlockWithPasscode(passcode, forVault = true)
+                                    },
+                                    onLockVaultClick = { securityViewModel.lockVault() },
+                                    onRequestBackupBiometric = { subtitle, onConfirmed ->
+                                        triggerStepUpBiometricConfirmation(subtitle, onConfirmed)
+                                    }
                                 )
-                            }
 
-                            AnimatedVisibility(
-                                visible = !isUnlocked,
-                                enter = fadeIn(),
-                                exit = fadeOut()
-                            ) {
+                                pendingStepUpAction?.let { (subtitle, confirmedAction) ->
+                                    AlertDialog(
+                                        onDismissRequest = {
+                                            pendingStepUpAction = null
+                                            stepUpPasscodeInput = ""
+                                        },
+                                        title = { Text("تأیید هویت عملیات حساس", fontWeight = FontWeight.Bold) },
+                                        text = {
+                                            Column {
+                                                Text(subtitle, fontSize = 13.sp)
+                                                Spacer(modifier = Modifier.size(12.dp))
+                                                OutlinedTextField(
+                                                    value = stepUpPasscodeInput,
+                                                    onValueChange = { stepUpPasscodeInput = it },
+                                                    label = { Text("رمز عبور پشتیبان برنامه") },
+                                                    singleLine = true,
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                                    visualTransformation = PasswordVisualTransformation()
+                                                )
+                                            }
+                                        },
+                                        confirmButton = {
+                                            Button(
+                                                onClick = {
+                                                    val attempt = stepUpPasscodeInput
+                                                    stepUpPasscodeInput = ""
+                                                    if (securityViewModel.unlockWithPasscode(attempt, forVault = false)) {
+                                                        pendingStepUpAction = null
+                                                        confirmedAction()
+                                                    } else {
+                                                        Toast.makeText(
+                                                            this@MainActivity,
+                                                            "رمز عبور پشتیبان نادرست است",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            ) {
+                                                Text("تأیید و ادامه", fontWeight = FontWeight.Bold)
+                                            }
+                                        },
+                                        dismissButton = {
+                                            TextButton(
+                                                onClick = {
+                                                    pendingStepUpAction = null
+                                                    stepUpPasscodeInput = ""
+                                                }
+                                            ) {
+                                                Text("انصراف")
+                                            }
+                                        }
+                                    )
+                                }
+
+                                if (showSecuritySettings) {
+                                    SecuritySettingsSheet(
+                                        state = securityState,
+                                        onDismiss = { showSecuritySettings = false },
+                                        onToggleAppLock = { securityViewModel.updateAppLockEnabled(it) },
+                                        onToggleCryptoBinding = { securityViewModel.updateCryptoObjectBinding(it) },
+                                        onToggleVaultBiometric = { securityViewModel.updateVaultBiometricRequired(it) },
+                                        onToggleBackupBiometric = { securityViewModel.updateBackupBiometricRequired(it) },
+                                        onTogglePreventScreenshots = { securityViewModel.updatePreventScreenshots(it) },
+                                        onSelectAutoLockTimeout = { securityViewModel.updateAutoLockTimeout(it) },
+                                        onSetFallbackPasscode = { passcode ->
+                                            securityViewModel.setFallbackPasscode(passcode, unlockImmediately = false)
+                                        },
+                                        onClearFallbackPasscode = { securityViewModel.clearFallbackPasscode() },
+                                        onEnrollBiometricClick = { launchDeviceBiometricEnrollment() },
+                                        onLockNowClick = { securityViewModel.lockNow() }
+                                    )
+                                }
+                            } else {
                                 LockScreenOverlay(
-                                    errorMessage = authErrorMessage,
-                                    onAuthenticateClick = { triggerAuth() }
+                                    biometricStatus = securityState.biometricStatus,
+                                    useCryptoBinding = securityState.config.useCryptoObjectBinding,
+                                    hasFallbackPasscode = securityState.config.hasFallbackPasscode,
+                                    isLockedOut = securityState.isLockedOut,
+                                    errorMessage = securityState.errorMessage,
+                                    onAuthenticateClick = { triggerAppBiometricAuth() },
+                                    onUnlockWithPasscode = { passcode ->
+                                        securityViewModel.unlockWithPasscode(passcode, forVault = false)
+                                    },
+                                    onCreateFallbackPasscode = { passcode ->
+                                        securityViewModel.setFallbackPasscode(passcode, unlockImmediately = true)
+                                    },
+                                    onEnrollBiometricClick = { launchDeviceBiometricEnrollment() },
+                                    onContinueWithoutEnrollment = {
+                                        securityViewModel.continueWithoutDeviceEnrollment()
+                                    }
                                 )
                             }
                         }
@@ -170,6 +376,7 @@ class MainActivity : FragmentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainAppScaffold(
+    securityState: SecuritySessionUiState,
     contactsViewModel: ContactsViewModel,
     healthViewModel: HealthViewModel,
     groupsViewModel: GroupsViewModel,
@@ -178,11 +385,23 @@ fun MainAppScaffold(
     backupViewModel: BackupViewModel,
     smsViewModel: SmsViewModel,
     autoResponderViewModel: AutoResponderViewModel,
-    onLockClick: () -> Unit
+    onLockClick: () -> Unit,
+    onSecuritySettingsClick: () -> Unit,
+    onRequestVaultUnlock: () -> Unit,
+    onUnlockVaultWithPasscode: (String) -> Unit,
+    onLockVaultClick: () -> Unit,
+    onRequestBackupBiometric: (String, () -> Unit) -> Unit
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: "contacts"
+
+    val statusSubtitle = when {
+        securityState.isTemporaryUnprotectedSession -> "BIOMETRIC NOT ENROLLED • TAP TO SETUP"
+        securityState.isCryptoVerified -> "KEYSTORE BIOMETRIC • VERIFIED"
+        securityState.lastAuthMethod == AuthMethod.APP_PASSCODE -> "PASSCODE GUARD • ACTIVE"
+        else -> "GUARDIAN MODE • ACTIVE"
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -203,7 +422,11 @@ fun MainAppScaffold(
                             Icon(
                                 imageVector = Icons.Default.Shield,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = if (securityState.isTemporaryUnprotectedSession) {
+                                    GoldAccent
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -216,15 +439,30 @@ fun MainAppScaffold(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "GUARDIAN MODE • ACTIVE",
+                                text = statusSubtitle,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
-                                color = MaterialTheme.colorScheme.primary
+                                color = if (securityState.isTemporaryUnprotectedSession) {
+                                    GoldAccent
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
                             )
                         }
                     }
                 },
                 actions = {
+                    IconButton(onClick = onSecuritySettingsClick) {
+                        Icon(
+                            imageVector = Icons.Default.Fingerprint,
+                            contentDescription = "تنظیمات امنیت بیومتریک",
+                            tint = if (securityState.isTemporaryUnprotectedSession) {
+                                GoldAccent
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        )
+                    }
                     IconButton(onClick = onLockClick) {
                         Icon(
                             imageVector = Icons.Default.Lock,
@@ -357,10 +595,25 @@ fun MainAppScaffold(
                 ImportExportScreen(viewModel = importExportViewModel)
             }
             composable("vault") {
-                VaultScreen(viewModel = vaultViewModel)
+                VaultScreen(
+                    viewModel = vaultViewModel,
+                    isVaultUnlocked = securityState.isVaultUnlocked,
+                    requireBiometricForVault = securityState.config.requireBiometricForVault,
+                    canUseBiometricPrompt = securityState.biometricStatus.canUseSystemPrompt,
+                    hasFallbackPasscode = securityState.config.hasFallbackPasscode,
+                    biometricError = securityState.errorMessage,
+                    onRequestVaultUnlock = onRequestVaultUnlock,
+                    onUnlockVaultWithPasscode = onUnlockVaultWithPasscode,
+                    onOpenSecuritySettings = onSecuritySettingsClick,
+                    onLockVaultClick = onLockVaultClick
+                )
             }
             composable("backup") {
-                BackupRestoreScreen(viewModel = backupViewModel)
+                BackupRestoreScreen(
+                    viewModel = backupViewModel,
+                    requireBiometricForBackup = securityState.config.requireBiometricForBackup,
+                    onRequestBiometricConfirmation = onRequestBackupBiometric
+                )
             }
         }
     }

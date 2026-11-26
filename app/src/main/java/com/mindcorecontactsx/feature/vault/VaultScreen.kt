@@ -47,26 +47,52 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import com.mindcorecontactsx.core.designsystem.CyberCyanGradient
 import com.mindcorecontactsx.core.designsystem.DarkPrimary
+import com.mindcorecontactsx.core.designsystem.ErrorRed
+import com.mindcorecontactsx.core.designsystem.NeonMint
 import com.mindcorecontactsx.core.model.Contact
 
 @Composable
-fun VaultScreen(viewModel: VaultViewModel) {
+fun VaultScreen(
+    viewModel: VaultViewModel,
+    isVaultUnlocked: Boolean = true,
+    requireBiometricForVault: Boolean = false,
+    canUseBiometricPrompt: Boolean = true,
+    hasFallbackPasscode: Boolean = false,
+    biometricError: String? = null,
+    onRequestVaultUnlock: () -> Unit = {},
+    onUnlockVaultWithPasscode: (String) -> Unit = {},
+    onOpenSecuritySettings: () -> Unit = {},
+    onLockVaultClick: () -> Unit = {}
+) {
     val state by viewModel.uiState.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var newPhone by remember { mutableStateOf("") }
+    var vaultPasscode by remember { mutableStateOf("") }
+
+    val vaultLocked = requireBiometricForVault && !isVaultUnlocked
 
     Scaffold(
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showAddDialog = true },
-                containerColor = DarkPrimary,
-                contentColor = Color.Black,
-                shape = CircleShape
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "افزودن مخاطب مخفی")
+            if (!vaultLocked) {
+                FloatingActionButton(
+                    onClick = { showAddDialog = true },
+                    containerColor = DarkPrimary,
+                    contentColor = Color.Black,
+                    shape = CircleShape
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "افزودن مخاطب مخفی")
+                }
             }
         }
     ) { innerPadding ->
@@ -85,7 +111,9 @@ fun VaultScreen(viewModel: VaultViewModel) {
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Row(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -95,7 +123,7 @@ fun VaultScreen(viewModel: VaultViewModel) {
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Lock,
+                            imageVector = if (vaultLocked) Icons.Default.Lock else Icons.Default.LockOpen,
                             contentDescription = null,
                             tint = Color.Black
                         )
@@ -103,7 +131,7 @@ fun VaultScreen(viewModel: VaultViewModel) {
 
                     Spacer(modifier = Modifier.width(14.dp))
 
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "صندوق امن و مخفی (Private Vault)",
                             style = MaterialTheme.typography.titleMedium,
@@ -111,17 +139,176 @@ fun VaultScreen(viewModel: VaultViewModel) {
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "مخاطبین این بخش در دفترچه تلفن عمومی سیستم ثبت نمی‌شوند",
+                            text = if (vaultLocked) {
+                                "قفل‌شده با احراز هویت بیومتریک اختصاصی"
+                            } else {
+                                "مخاطبین این بخش در دفترچه تلفن عمومی سیستم ثبت نمی‌شوند"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = DarkPrimary
                         )
+                    }
+
+                    if (requireBiometricForVault && !vaultLocked) {
+                        IconButton(onClick = onLockVaultClick) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = "قفل کردن صندوق خصوصی",
+                                tint = DarkPrimary
+                            )
+                        }
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            if (state.secretContacts.isEmpty()) {
+            if (vaultLocked) {
+                // Fail-closed Biometric Gate for Private Vault
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, NeonMint.copy(alpha = 0.4f), RoundedCornerShape(22.dp)),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+                                    .border(1.5.dp, NeonMint, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Fingerprint,
+                                    contentDescription = null,
+                                    tint = NeonMint,
+                                    modifier = Modifier.size(40.dp)
+                                )
+                            }
+
+                            Text(
+                                text = "صندوق خصوصی قفل است",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+
+                            Text(
+                                text = "برای مشاهده یا مدیریت مخاطبین مخفی، احراز هویت بیومتریک مجدد الزامی است.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+
+                            if (!biometricError.isNullOrBlank()) {
+                                Text(
+                                    text = biometricError,
+                                    color = ErrorRed,
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+
+                            if (canUseBiometricPrompt) {
+                                Button(
+                                    onClick = onRequestVaultUnlock,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = NeonMint,
+                                        contentColor = Color.Black
+                                    )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Fingerprint,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "بازگشایی صندوق با بیومتریک",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            } else if (hasFallbackPasscode) {
+                                OutlinedTextField(
+                                    value = vaultPasscode,
+                                    onValueChange = { vaultPasscode = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("رمز عبور پشتیبان برنامه") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                Button(
+                                    onClick = {
+                                        val attempt = vaultPasscode
+                                        vaultPasscode = ""
+                                        onUnlockVaultWithPasscode(attempt)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = NeonMint,
+                                        contentColor = Color.Black
+                                    )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Key,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "تأیید رمز و بازگشایی صندوق",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            } else {
+                                Button(
+                                    onClick = onOpenSecuritySettings,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = NeonMint,
+                                        contentColor = Color.Black
+                                    )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Settings,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "تنظیم بیومتریک یا رمز پشتیبان",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (state.secretContacts.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
@@ -141,7 +328,7 @@ fun VaultScreen(viewModel: VaultViewModel) {
         }
     }
 
-    if (showAddDialog) {
+    if (showAddDialog && !vaultLocked) {
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
             title = { Text("افزودن مخاطب به صندوق مخفی", fontWeight = FontWeight.Bold) },
