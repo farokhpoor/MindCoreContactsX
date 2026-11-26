@@ -87,6 +87,7 @@ fun ContactsScreen(
     val context = LocalContext.current
     var selectedContactForDetail by remember { mutableStateOf<Contact?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showLocalRoomOnly by remember { mutableStateOf(false) }
 
     var hasReadPermission by remember {
         mutableStateOf(
@@ -112,6 +113,39 @@ fun ContactsScreen(
         }
     }
 
+    if (showLocalRoomOnly && contactViewModel != null) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = false,
+                    onClick = { showLocalRoomOnly = false },
+                    label = { Text("همه مخاطبین", fontWeight = FontWeight.Bold) },
+                    shape = RoundedCornerShape(16.dp)
+                )
+                FilterChip(
+                    selected = true,
+                    onClick = { showLocalRoomOnly = true },
+                    label = { Text("پایگاه داده محلی Room (${roomContactIds.size})", fontWeight = FontWeight.Bold) },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+            }
+            ContactListScreen(
+                viewModel = contactViewModel,
+                onSendSmsClick = onSendSmsClick
+            )
+        }
+        return
+    }
+
     Scaffold(
         floatingActionButton = {
             FloatingActionButton(
@@ -130,6 +164,30 @@ fun ContactsScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
+            if (contactViewModel != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = true,
+                        onClick = { showLocalRoomOnly = false },
+                        label = { Text("همه مخاطبین", fontWeight = FontWeight.Bold) },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { showLocalRoomOnly = true },
+                        label = { Text("پایگاه داده محلی Room (${roomContactIds.size})", fontWeight = FontWeight.Bold) },
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
             // Permission Request Banner if not granted
             if (!hasReadPermission) {
                 Card(

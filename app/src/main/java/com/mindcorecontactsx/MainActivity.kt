@@ -77,6 +77,7 @@ import com.mindcorecontactsx.core.security.SecuritySessionUiState
 import com.mindcorecontactsx.core.security.SecuritySessionViewModel
 import com.mindcorecontactsx.feature.backup.BackupRestoreScreen
 import com.mindcorecontactsx.feature.backup.BackupViewModel
+import com.mindcorecontactsx.feature.contacts.ContactListScreen
 import com.mindcorecontactsx.feature.contacts.ContactViewModel
 import com.mindcorecontactsx.feature.contacts.ContactsScreen
 import com.mindcorecontactsx.feature.contacts.ContactsViewModel
@@ -580,6 +581,15 @@ fun MainAppScaffold(
                 ContactsScreen(
                     viewModel = contactsViewModel,
                     contactViewModel = contactViewModel,
+                    onSendSmsClick = { contact ->
+                        smsViewModel.setRecipient(contact.primaryPhone ?: "", contact.displayName)
+                        navController.navigate("sms")
+                    }
+                )
+            }
+            composable("local_contacts") {
+                ContactListScreen(
+                    viewModel = contactViewModel,
                     onSendSmsClick = { contact ->
                         smsViewModel.setRecipient(contact.primaryPhone ?: "", contact.displayName)
                         navController.navigate("sms")
