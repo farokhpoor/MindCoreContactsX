@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.Notes
@@ -58,7 +59,8 @@ import com.mindcorecontactsx.core.model.Contact
 fun ContactDetailBottomSheet(
     contact: Contact,
     onDismiss: () -> Unit,
-    onSendSmsClick: (Contact) -> Unit
+    onSendSmsClick: (Contact) -> Unit,
+    onDeleteClick: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
@@ -270,6 +272,23 @@ fun ContactDetailBottomSheet(
                             }
                         }
                     }
+                }
+            }
+
+            if (onDeleteClick != null) {
+                OutlinedButton(
+                    onClick = onDeleteClick,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("حذف از پایگاه داده محلی", fontWeight = FontWeight.Bold)
                 }
             }
 

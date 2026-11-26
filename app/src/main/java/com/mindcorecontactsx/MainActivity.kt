@@ -77,6 +77,7 @@ import com.mindcorecontactsx.core.security.SecuritySessionUiState
 import com.mindcorecontactsx.core.security.SecuritySessionViewModel
 import com.mindcorecontactsx.feature.backup.BackupRestoreScreen
 import com.mindcorecontactsx.feature.backup.BackupViewModel
+import com.mindcorecontactsx.feature.contacts.ContactViewModel
 import com.mindcorecontactsx.feature.contacts.ContactsScreen
 import com.mindcorecontactsx.feature.contacts.ContactsViewModel
 import com.mindcorecontactsx.feature.groups.GroupsScreen
@@ -96,6 +97,9 @@ class MainActivity : FragmentActivity() {
 
     private val securityViewModel: SecuritySessionViewModel by viewModels()
     private val contactsViewModel: ContactsViewModel by viewModels()
+    private val contactViewModel: ContactViewModel by viewModels {
+        ContactViewModel.factory(applicationContext)
+    }
     private val healthViewModel: HealthViewModel by viewModels()
     private val groupsViewModel: GroupsViewModel by viewModels()
     private val importExportViewModel: ImportExportViewModel by viewModels()
@@ -254,6 +258,7 @@ class MainActivity : FragmentActivity() {
                                 MainAppScaffold(
                                     securityState = securityState,
                                     contactsViewModel = contactsViewModel,
+                                    contactViewModel = contactViewModel,
                                     healthViewModel = healthViewModel,
                                     groupsViewModel = groupsViewModel,
                                     importExportViewModel = importExportViewModel,
@@ -378,6 +383,7 @@ class MainActivity : FragmentActivity() {
 fun MainAppScaffold(
     securityState: SecuritySessionUiState,
     contactsViewModel: ContactsViewModel,
+    contactViewModel: ContactViewModel,
     healthViewModel: HealthViewModel,
     groupsViewModel: GroupsViewModel,
     importExportViewModel: ImportExportViewModel,
@@ -573,6 +579,7 @@ fun MainAppScaffold(
             composable("contacts") {
                 ContactsScreen(
                     viewModel = contactsViewModel,
+                    contactViewModel = contactViewModel,
                     onSendSmsClick = { contact ->
                         smsViewModel.setRecipient(contact.primaryPhone ?: "", contact.displayName)
                         navController.navigate("sms")

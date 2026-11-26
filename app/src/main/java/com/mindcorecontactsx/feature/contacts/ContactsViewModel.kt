@@ -33,10 +33,35 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
     private val _uiState = MutableStateFlow(ContactsUiState())
     val uiState: StateFlow<ContactsUiState> = _uiState.asStateFlow()
 
-    private var allContacts: List<Contact> = emptyList()
+    private var providerContacts: List<Contact> = emptyList()
+    private var persistedContacts: List<Contact> = emptyList()
 
     init {
+        observeRoomContacts()
         loadContacts()
+    }
+
+    private fun observeRoomContacts() {
+        viewModelScope.launch {
+            persistenceRepository.observeAll().collect { roomContacts ->
+                persistedContacts = roomContacts
+                refreshFilteredContacts()
+            }
+        }
+    }
+
+    private fun mergedContacts(): List<Contact> {
+        val persistedIds = persistedContacts.map { it.id }.toSet()
+        return persistedContacts + providerContacts.filterNot { it.id in persistedIds }
+    }
+
+    private fun refreshFilteredContacts() {
+        val filtered = ContactSearchEngine.search(
+            mergedContacts(),
+            _uiState.value.searchQuery,
+            _uiState.value.selectedAccountId
+        )
+        _uiState.value = _uiState.value.copy(contacts = filtered)
     }
 
     fun loadContacts() {
@@ -45,14 +70,12 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
 
             val accountsResult = reader.getAccountSources()
             val accounts = (accountsResult as? McxResult.Success)?.data ?: emptyList()
-            val persisted = persistenceRepository.loadAll()
 
             when (val result = reader.readAllContacts()) {
                 is McxResult.Success -> {
-                    val persistedIds = persisted.map { it.id }.toSet()
-                    allContacts = persisted + result.data.filterNot { it.id in persistedIds }
+                    providerContacts = result.data
                     val filtered = ContactSearchEngine.search(
-                        allContacts,
+                        mergedContacts(),
                         _uiState.value.searchQuery,
                         _uiState.value.selectedAccountId
                     )
@@ -63,9 +86,8 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
                 is McxResult.Error -> {
-                    allContacts = persisted
                     val filtered = ContactSearchEngine.search(
-                        allContacts,
+                        mergedContacts(),
                         _uiState.value.searchQuery,
                         _uiState.value.selectedAccountId
                     )
@@ -84,18 +106,11 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val newContact = ContactDraftEditor.createContactFromDraft(draft)
             persistenceRepository.upsert(newContact)
-            allContacts = listOf(newContact) + allContacts.filterNot { it.id == newContact.id }
-            val filtered = ContactSearchEngine.search(
-                allContacts,
-                _uiState.value.searchQuery,
-                _uiState.value.selectedAccountId
-            )
-            _uiState.value = _uiState.value.copy(contacts = filtered)
         }
     }
 
     fun onSearchQueryChanged(newQuery: String) {
-        val filtered = ContactSearchEngine.search(allContacts, newQuery, _uiState.value.selectedAccountId)
+        val filtered = ContactSearchEngine.search(mergedContacts(), newQuery, _uiState.value.selectedAccountId)
         _uiState.value = _uiState.value.copy(
             searchQuery = newQuery,
             contacts = filtered
@@ -103,7 +118,7 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onAccountSelected(accountId: String?) {
-        val filtered = ContactSearchEngine.search(allContacts, _uiState.value.searchQuery, accountId)
+        val filtered = ContactSearchEngine.search(mergedContacts(), _uiState.value.searchQuery, accountId)
         _uiState.value = _uiState.value.copy(
             selectedAccountId = accountId,
             contacts = filtered

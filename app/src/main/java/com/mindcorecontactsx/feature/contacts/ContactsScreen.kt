@@ -76,9 +76,14 @@ import com.mindcorecontactsx.core.model.Contact
 @Composable
 fun ContactsScreen(
     viewModel: ContactsViewModel,
+    contactViewModel: ContactViewModel? = null,
     onSendSmsClick: (Contact) -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
+    val roomState = contactViewModel?.uiState?.collectAsState()?.value
+    val roomContactIds = remember(roomState?.contacts) {
+        roomState?.contacts?.map { it.id }?.toSet().orEmpty()
+    }
     val context = LocalContext.current
     var selectedContactForDetail by remember { mutableStateOf<Contact?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
@@ -177,7 +182,10 @@ fun ContactsScreen(
             // Futuristic Search Bar
             OutlinedTextField(
                 value = state.searchQuery,
-                onValueChange = { viewModel.onSearchQueryChanged(it) },
+                onValueChange = { query ->
+                    viewModel.onSearchQueryChanged(query)
+                    contactViewModel?.onSearchQueryChanged(query)
+                },
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text("جست‌وجوی مخاطب (نام یا شماره تلفن)...", fontSize = 14.sp) },
                 leadingIcon = {
@@ -193,7 +201,10 @@ fun ContactsScreen(
                         enter = fadeIn(),
                         exit = fadeOut()
                     ) {
-                        IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
+                        IconButton(onClick = {
+                            viewModel.onSearchQueryChanged("")
+                            contactViewModel?.onSearchQueryChanged("")
+                        }) {
                             Icon(
                                 imageVector = Icons.Default.Clear,
                                 contentDescription = "پاک کردن",
@@ -308,13 +319,21 @@ fun ContactsScreen(
 
     // Modal BottomSheet on Contact Click
     selectedContactForDetail?.let { contact ->
+        val isLocalRoomContact = contact.id in roomContactIds
         ContactDetailBottomSheet(
             contact = contact,
             onDismiss = { selectedContactForDetail = null },
             onSendSmsClick = {
                 selectedContactForDetail = null
                 onSendSmsClick(it)
-            }
+            },
+            onDeleteClick = if (isLocalRoomContact && contactViewModel != null) {
+                {
+                    contactViewModel.deleteContact(contact)
+                    selectedContactForDetail = null
+                    Toast.makeText(context, "مخاطب از پایگاه داده حذف شد", Toast.LENGTH_SHORT).show()
+                }
+            } else null
         )
     }
 
@@ -323,7 +342,11 @@ fun ContactsScreen(
         AddContactDialog(
             onDismiss = { showAddDialog = false },
             onSaveContact = { draft ->
-                viewModel.addContact(draft)
+                if (contactViewModel != null) {
+                    contactViewModel.addContactFromDraft(draft)
+                } else {
+                    viewModel.addContact(draft)
+                }
                 Toast.makeText(context, "مخاطب جدید با موفقیت ذخیره شد", Toast.LENGTH_SHORT).show()
             }
         )
