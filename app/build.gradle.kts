@@ -55,7 +55,14 @@ android {
         compose = true
     }
     packaging {
+        dex {
+            useLegacyPackaging = true
+        }
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "/META-INDEX/AL2.0"
             excludes += "/META-INDEX/LGPL2.1"
         }

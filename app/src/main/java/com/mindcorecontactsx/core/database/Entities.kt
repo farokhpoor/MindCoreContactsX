@@ -4,16 +4,84 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.mindcorecontactsx.core.model.Contact
+import com.mindcorecontactsx.core.model.ContactField
+import com.mindcorecontactsx.core.model.ContactMimeTypes
 import java.util.UUID
 
 @Entity(tableName = "contacts")
 data class ContactEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
-    val displayName: String,
-    val normalizedName: String,
-    val updatedAt: Long,
+    val name: String = "",
+    val phone: String = "",
+    val email: String = "",
+    val notes: String = "",
+    val displayName: String = name,
+    val normalizedName: String = (displayName.ifBlank { name }).lowercase(),
+    val updatedAt: Long = System.currentTimeMillis(),
     val stale: Int = 0
 )
+
+fun Contact.toEntity(): ContactEntity {
+    val resolvedName = effectiveName
+    return ContactEntity(
+        id = id,
+        name = resolvedName,
+        phone = primaryPhone ?: "",
+        email = primaryEmail ?: "",
+        notes = resolvedNotes,
+        displayName = displayName.ifBlank { resolvedName },
+        normalizedName = normalizedName,
+        updatedAt = updatedAt,
+        stale = if (isStale) 1 else 0
+    )
+}
+
+fun ContactEntity.toDomain(extraFields: List<ContactField> = emptyList()): Contact {
+    val resolvedName = name.ifBlank { displayName }
+    val combinedFields = extraFields.toMutableList()
+    if (phone.isNotBlank() && combinedFields.none { it.mimeType == ContactMimeTypes.PHONE }) {
+        combinedFields.add(
+            ContactField(
+                contactId = id,
+                mimeType = ContactMimeTypes.PHONE,
+                rawValue = phone,
+                isPrimary = true
+            )
+        )
+    }
+    if (email.isNotBlank() && combinedFields.none { it.mimeType == ContactMimeTypes.EMAIL }) {
+        combinedFields.add(
+            ContactField(
+                contactId = id,
+                mimeType = ContactMimeTypes.EMAIL,
+                rawValue = email,
+                isPrimary = true
+            )
+        )
+    }
+    if (notes.isNotBlank() && combinedFields.none { it.mimeType == ContactMimeTypes.NOTE }) {
+        combinedFields.add(
+            ContactField(
+                contactId = id,
+                mimeType = ContactMimeTypes.NOTE,
+                rawValue = notes
+            )
+        )
+    }
+    return Contact(
+        name = resolvedName,
+        phone = phone,
+        email = email,
+        notes = notes,
+        id = id,
+        displayName = displayName.ifBlank { resolvedName },
+        normalizedName = normalizedName,
+        fields = combinedFields,
+        isStale = stale != 0,
+        updatedAt = updatedAt
+    )
+}
 
 @Entity(tableName = "contact_sources")
 data class ContactSourceEntity(

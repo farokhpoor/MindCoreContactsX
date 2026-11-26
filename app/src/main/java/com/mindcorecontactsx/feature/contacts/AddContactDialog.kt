@@ -31,6 +31,7 @@ fun AddContactDialog(
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -66,13 +67,30 @@ fun AddContactDialog(
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = DarkPrimary)
                 )
+
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("یادداشت (اختیاری)") },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = DarkPrimary)
+                )
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     if (name.isNotBlank() || phone.isNotBlank()) {
-                        onSaveContact(ContactDraft(displayName = name, primaryPhone = phone, email = email))
+                        onSaveContact(
+                            ContactDraft(
+                                displayName = name,
+                                primaryPhone = phone,
+                                email = email,
+                                notes = notes
+                            )
+                        )
                         onDismiss()
                     }
                 },

@@ -120,7 +120,22 @@ object RestoreEngine {
                 )
             }
 
+            if (s.notes.isNotBlank()) {
+                fields.add(
+                    ContactField(
+                        contactId = s.id,
+                        mimeType = ContactMimeTypes.NOTE,
+                        rawValue = s.notes,
+                        normalizedValue = RtlUtils.normalizePersianText(s.notes)
+                    )
+                )
+            }
+
             Contact(
+                name = s.displayName,
+                phone = s.phones.firstOrNull().orEmpty(),
+                email = s.emails.firstOrNull().orEmpty(),
+                notes = s.notes,
                 id = s.id,
                 displayName = s.displayName,
                 normalizedName = RtlUtils.normalizePersianText(s.displayName),

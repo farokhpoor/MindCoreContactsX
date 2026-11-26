@@ -44,10 +44,11 @@ object BackupEngine {
                 val contactsJsonString = json.encodeToString(contacts.map {
                     SerializableContact(
                         id = it.id,
-                        displayName = it.displayName,
+                        displayName = it.effectiveName,
                         normalizedName = it.normalizedName,
                         phones = it.phoneNumbers.map { p -> p.rawValue },
-                        emails = it.emailAddresses.map { e -> e.rawValue }
+                        emails = it.emailAddresses.map { e -> e.rawValue },
+                        notes = it.resolvedNotes
                     )
                 })
                 zos.putNextEntry(ZipEntry("contacts.json"))

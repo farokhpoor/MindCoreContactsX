@@ -1,10 +1,12 @@
 package com.mindcorecontactsx.core.model
 
+import kotlinx.serialization.Serializable
 import java.util.UUID
 
 /**
  * Account source representing where a contact originates (Google, SIM, Device Local, WhatsApp, Telegram, etc.)
  */
+@Serializable
 data class AccountSource(
     val id: String = UUID.randomUUID().toString(),
     val accountName: String,
@@ -29,8 +31,9 @@ object ContactMimeTypes {
 }
 
 /**
- * Individual data field of a contact (e.g. phone number, email address)
+ * Individual data field of a contact (e.g. phone number, email address, note)
  */
+@Serializable
 data class ContactField(
     val id: String = UUID.randomUUID().toString(),
     val contactId: String,
@@ -46,6 +49,7 @@ data class ContactField(
 /**
  * Link mapping between internal MCX contact UUID and system ContactsProvider RawContact
  */
+@Serializable
 data class SourceLink(
     val id: String = UUID.randomUUID().toString(),
     val contactId: String,
@@ -59,6 +63,7 @@ data class SourceLink(
 /**
  * Raw contact data snapshot from a specific account source
  */
+@Serializable
 data class RawContact(
     val rawContactId: Long,
     val accountSource: AccountSource,
@@ -68,28 +73,72 @@ data class RawContact(
 )
 
 /**
- * Unified contact domain entity in MindCore Contacts X
+ * Unified, serializable Contact data class with first-class fields for
+ * [name], [phone], [email], and [notes] to support local, database, and backup persistence.
  */
+@Serializable
 data class Contact(
+    val name: String = "",
+    val phone: String = "",
+    val email: String = "",
+    val notes: String = "",
     val id: String = UUID.randomUUID().toString(),
-    val displayName: String,
-    val normalizedName: String = displayName.lowercase(),
+    val displayName: String = name,
+    val normalizedName: String = (displayName.ifBlank { name }).lowercase(),
     val fields: List<ContactField> = emptyList(),
     val sourceLinks: List<SourceLink> = emptyList(),
     val isStale: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis()
 ) {
+    val effectiveName: String
+        get() = name.ifBlank { displayName }
+
     val phoneNumbers: List<ContactField>
-        get() = fields.filter { it.mimeType == ContactMimeTypes.PHONE }
+        get() {
+            val fromFields = fields.filter { it.mimeType == ContactMimeTypes.PHONE }
+            return if (fromFields.isNotEmpty() || phone.isBlank()) {
+                fromFields
+            } else {
+                listOf(
+                    ContactField(
+                        contactId = id,
+                        mimeType = ContactMimeTypes.PHONE,
+                        rawValue = phone,
+                        isPrimary = true
+                    )
+                )
+            }
+        }
 
     val emailAddresses: List<ContactField>
-        get() = fields.filter { it.mimeType == ContactMimeTypes.EMAIL }
+        get() {
+            val fromFields = fields.filter { it.mimeType == ContactMimeTypes.EMAIL }
+            return if (fromFields.isNotEmpty() || email.isBlank()) {
+                fromFields
+            } else {
+                listOf(
+                    ContactField(
+                        contactId = id,
+                        mimeType = ContactMimeTypes.EMAIL,
+                        rawValue = email,
+                        isPrimary = true
+                    )
+                )
+            }
+        }
 
     val primaryPhone: String?
-        get() = phoneNumbers.firstOrNull { it.isPrimary }?.rawValue
-            ?: phoneNumbers.firstOrNull()?.rawValue
+        get() = phone.ifBlank { null }
+            ?: fields.filter { it.mimeType == ContactMimeTypes.PHONE }.firstOrNull { it.isPrimary }?.rawValue
+            ?: fields.firstOrNull { it.mimeType == ContactMimeTypes.PHONE }?.rawValue
 
     val primaryEmail: String?
-        get() = emailAddresses.firstOrNull { it.isPrimary }?.rawValue
-            ?: emailAddresses.firstOrNull()?.rawValue
+        get() = email.ifBlank { null }
+            ?: fields.filter { it.mimeType == ContactMimeTypes.EMAIL }.firstOrNull { it.isPrimary }?.rawValue
+            ?: fields.firstOrNull { it.mimeType == ContactMimeTypes.EMAIL }?.rawValue
+
+    val resolvedNotes: String
+        get() = notes.ifBlank {
+            fields.firstOrNull { it.mimeType == ContactMimeTypes.NOTE }?.rawValue ?: ""
+        }
 }

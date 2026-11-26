@@ -11,8 +11,14 @@ interface ContactMetadataDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertContact(contact: ContactEntity)
 
+    @Update
+    suspend fun updateContact(contact: ContactEntity)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFields(fields: List<ContactFieldEntity>)
+
+    @Query("SELECT * FROM contacts ORDER BY displayName ASC")
+    suspend fun getAllContacts(): List<ContactEntity>
 
     @Query("SELECT * FROM contacts WHERE id = :id")
     suspend fun getContactById(id: String): ContactEntity?

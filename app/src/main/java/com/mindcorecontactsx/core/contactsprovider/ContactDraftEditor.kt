@@ -13,6 +13,7 @@ data class ContactDraft(
     var displayName: String = "",
     var primaryPhone: String = "",
     var email: String = "",
+    var notes: String = "",
     var accountSourceId: String = "acc_local_1"
 )
 
@@ -38,35 +39,54 @@ object ContactDraftEditor {
      */
     fun createContactFromDraft(draft: ContactDraft): Contact {
         val fields = mutableListOf<ContactField>()
+        val trimmedName = draft.displayName.trim()
+        val trimmedPhone = draft.primaryPhone.trim()
+        val trimmedEmail = draft.email.trim()
+        val trimmedNotes = draft.notes.trim()
 
-        if (draft.primaryPhone.isNotBlank()) {
+        if (trimmedPhone.isNotBlank()) {
             fields.add(
                 ContactField(
                     contactId = draft.id,
                     mimeType = ContactMimeTypes.PHONE,
-                    rawValue = draft.primaryPhone,
-                    normalizedValue = PhoneUtils.normalizePhoneNumber(draft.primaryPhone),
+                    rawValue = trimmedPhone,
+                    normalizedValue = PhoneUtils.normalizePhoneNumber(trimmedPhone),
                     isPrimary = true
                 )
             )
         }
 
-        if (draft.email.isNotBlank()) {
+        if (trimmedEmail.isNotBlank()) {
             fields.add(
                 ContactField(
                     contactId = draft.id,
                     mimeType = ContactMimeTypes.EMAIL,
-                    rawValue = draft.email,
-                    normalizedValue = draft.email.trim().lowercase(),
+                    rawValue = trimmedEmail,
+                    normalizedValue = trimmedEmail.lowercase(),
                     isPrimary = true
+                )
+            )
+        }
+
+        if (trimmedNotes.isNotBlank()) {
+            fields.add(
+                ContactField(
+                    contactId = draft.id,
+                    mimeType = ContactMimeTypes.NOTE,
+                    rawValue = trimmedNotes,
+                    normalizedValue = RtlUtils.normalizePersianText(trimmedNotes)
                 )
             )
         }
 
         return Contact(
+            name = trimmedName,
+            phone = trimmedPhone,
+            email = trimmedEmail,
+            notes = trimmedNotes,
             id = draft.id,
-            displayName = draft.displayName.trim(),
-            normalizedName = RtlUtils.normalizePersianText(draft.displayName),
+            displayName = trimmedName,
+            normalizedName = RtlUtils.normalizePersianText(trimmedName),
             fields = fields
         )
     }

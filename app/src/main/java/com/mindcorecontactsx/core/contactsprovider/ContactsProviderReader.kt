@@ -98,9 +98,20 @@ class ContactsProviderReader(private val context: Context) {
                     val lookupKey = if (lookupIdx >= 0) c.getString(lookupIdx) else null
 
                     val fields = readFieldsForContact(systemContactId)
+                    val primaryPhoneVal = fields.firstOrNull { it.mimeType == ContactMimeTypes.PHONE && it.isPrimary }?.rawValue
+                        ?: fields.firstOrNull { it.mimeType == ContactMimeTypes.PHONE }?.rawValue
+                        ?: ""
+                    val primaryEmailVal = fields.firstOrNull { it.mimeType == ContactMimeTypes.EMAIL && it.isPrimary }?.rawValue
+                        ?: fields.firstOrNull { it.mimeType == ContactMimeTypes.EMAIL }?.rawValue
+                        ?: ""
+                    val noteVal = fields.firstOrNull { it.mimeType == ContactMimeTypes.NOTE }?.rawValue ?: ""
 
                     val mcxContactId = UUID.randomUUID().toString()
                     val contact = Contact(
+                        name = displayName,
+                        phone = primaryPhoneVal,
+                        email = primaryEmailVal,
+                        notes = noteVal,
                         id = mcxContactId,
                         displayName = displayName,
                         normalizedName = RtlUtils.normalizePersianText(displayName),

@@ -8,5 +8,6 @@ data class SerializableContact(
     val displayName: String,
     val normalizedName: String,
     val phones: List<String>,
-    val emails: List<String>
+    val emails: List<String>,
+    val notes: String = ""
 )

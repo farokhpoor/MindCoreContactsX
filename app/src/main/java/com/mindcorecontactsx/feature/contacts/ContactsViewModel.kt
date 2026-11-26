@@ -8,6 +8,7 @@ import com.mindcorecontactsx.core.contactsprovider.ContactDraft
 import com.mindcorecontactsx.core.contactsprovider.ContactDraftEditor
 import com.mindcorecontactsx.core.contactsprovider.ContactSearchEngine
 import com.mindcorecontactsx.core.contactsprovider.ContactsProviderReader
+import com.mindcorecontactsx.core.database.ContactPersistenceRepository
 import com.mindcorecontactsx.core.model.AccountSource
 import com.mindcorecontactsx.core.model.Contact
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +28,7 @@ data class ContactsUiState(
 class ContactsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val reader = ContactsProviderReader(application)
+    private val persistenceRepository = ContactPersistenceRepository(application)
 
     private val _uiState = MutableStateFlow(ContactsUiState())
     val uiState: StateFlow<ContactsUiState> = _uiState.asStateFlow()
@@ -43,10 +45,12 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
 
             val accountsResult = reader.getAccountSources()
             val accounts = (accountsResult as? McxResult.Success)?.data ?: emptyList()
+            val persisted = persistenceRepository.loadAll()
 
             when (val result = reader.readAllContacts()) {
                 is McxResult.Success -> {
-                    allContacts = result.data
+                    val persistedIds = persisted.map { it.id }.toSet()
+                    allContacts = persisted + result.data.filterNot { it.id in persistedIds }
                     val filtered = ContactSearchEngine.search(
                         allContacts,
                         _uiState.value.searchQuery,
@@ -59,8 +63,15 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
                 is McxResult.Error -> {
+                    allContacts = persisted
+                    val filtered = ContactSearchEngine.search(
+                        allContacts,
+                        _uiState.value.searchQuery,
+                        _uiState.value.selectedAccountId
+                    )
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
+                        contacts = filtered,
                         errorMessage = result.message
                     )
                 }
@@ -72,7 +83,8 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
     fun addContact(draft: ContactDraft) {
         viewModelScope.launch {
             val newContact = ContactDraftEditor.createContactFromDraft(draft)
-            allContacts = listOf(newContact) + allContacts
+            persistenceRepository.upsert(newContact)
+            allContacts = listOf(newContact) + allContacts.filterNot { it.id == newContact.id }
             val filtered = ContactSearchEngine.search(
                 allContacts,
                 _uiState.value.searchQuery,
