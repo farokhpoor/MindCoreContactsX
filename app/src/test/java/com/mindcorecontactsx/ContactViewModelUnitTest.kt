@@ -168,4 +168,54 @@ class ContactViewModelUnitTest {
 
         collectJob.cancel()
     }
+
+    @Test
+    fun testRealTimeSearchByNameAndPhoneNumber() = runTest(mainDispatcher) {
+        val fakeDao = FakeContactDao()
+        val viewModel = ContactViewModel(fakeDao, mainDispatcher)
+
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+
+        viewModel.insertContact(
+            name = "سارا کریمی",
+            phone = "+98 912-345-6789",
+            email = "sara@example.com",
+            notes = ""
+        )
+        viewModel.insertContact(
+            name = "Amir Hosseini",
+            phone = "0935 888 1234",
+            email = "amir@example.com",
+            notes = ""
+        )
+        advanceUntilIdle()
+        assertEquals(2, viewModel.uiState.value.totalCount)
+
+        // Real-time search by name (case-insensitive)
+        viewModel.onSearchQueryChanged("amir")
+        advanceUntilIdle()
+        assertEquals(1, viewModel.contacts.value.size)
+        assertEquals("Amir Hosseini", viewModel.contacts.value.first().name)
+
+        // Real-time search by phone using local 09 format against +98 formatted phone
+        viewModel.onSearchQueryChanged("0912345")
+        advanceUntilIdle()
+        assertEquals(1, viewModel.contacts.value.size)
+        assertEquals("سارا کریمی", viewModel.contacts.value.first().name)
+
+        // Real-time search using Persian digits
+        viewModel.onSearchQueryChanged("۰۹۳۵۸۸۸")
+        advanceUntilIdle()
+        assertEquals(1, viewModel.contacts.value.size)
+        assertEquals("Amir Hosseini", viewModel.contacts.value.first().name)
+
+        // Clear query restores all contacts
+        viewModel.onSearchQueryChanged("")
+        advanceUntilIdle()
+        assertEquals(2, viewModel.contacts.value.size)
+
+        collectJob.cancel()
+    }
 }

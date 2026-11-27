@@ -73,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.mindcorecontactsx.core.contactsprovider.ContactDraft
 import com.mindcorecontactsx.core.designsystem.CyberCyanGradient
 import com.mindcorecontactsx.core.designsystem.DarkPrimary
 import com.mindcorecontactsx.core.model.Contact
@@ -194,6 +195,17 @@ fun ContactsScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
+            // Real-time Search TextField at the top of the contact list
+            ContactSearchTextField(
+                query = state.searchQuery,
+                onQueryChange = { query ->
+                    viewModel.onSearchQueryChanged(query)
+                    contactViewModel?.onSearchQueryChanged(query)
+                },
+                placeholder = "جست‌وجو بر اساس نام یا شماره تلفن..."
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
             if (contactViewModel != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -267,51 +279,7 @@ fun ContactsScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
-            // Futuristic Search Bar
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = { query ->
-                    viewModel.onSearchQueryChanged(query)
-                    contactViewModel?.onSearchQueryChanged(query)
-                },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("جست‌وجوی مخاطب (نام یا شماره تلفن)...", fontSize = 14.sp) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                },
-                trailingIcon = {
-                    AnimatedVisibility(
-                        visible = state.searchQuery.isNotEmpty(),
-                        enter = fadeIn(),
-                        exit = fadeOut()
-                    ) {
-                        IconButton(onClick = {
-                            viewModel.onSearchQueryChanged("")
-                            contactViewModel?.onSearchQueryChanged("")
-                        }) {
-                            Icon(
-                                imageVector = Icons.Default.Clear,
-                                contentDescription = "پاک کردن",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(20.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             // Account Filter Chips
             if (state.accounts.isNotEmpty()) {
@@ -377,7 +345,11 @@ fun ContactsScreen(
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = if (hasReadPermission) "هیچ مخاطبی در دستگاه یافت نشد." else "جهت دیدن مخاطبین واقعی، دکمه اعطای مجوز بالا را لمس کنید.",
+                                text = when {
+                                    state.searchQuery.isNotBlank() -> "مخاطبی مطابق با «${state.searchQuery}» یافت نشد."
+                                    hasReadPermission -> "هیچ مخاطبی در دستگاه یافت نشد."
+                                    else -> "جهت دیدن مخاطبین واقعی، دکمه اعطای مجوز بالا را لمس کنید."
+                                },
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -431,15 +403,27 @@ fun ContactsScreen(
         )
     }
 
-    // Add New Contact Dialog
+    // Add New Contact ModalBottomSheet
     if (showAddDialog) {
-        AddContactDialog(
+        AddContactBottomSheet(
             onDismiss = { showAddDialog = false },
-            onSaveContact = { draft ->
+            onSaveContact = { name, phone, email, notes ->
                 if (contactViewModel != null) {
-                    contactViewModel.addContactFromDraft(draft)
+                    contactViewModel.insertContact(
+                        name = name,
+                        phone = phone,
+                        email = email,
+                        notes = notes
+                    )
                 } else {
-                    viewModel.addContact(draft)
+                    viewModel.addContact(
+                        ContactDraft(
+                            displayName = name,
+                            primaryPhone = phone,
+                            email = email,
+                            notes = notes
+                        )
+                    )
                 }
                 Toast.makeText(context, "مخاطب جدید با موفقیت ذخیره شد", Toast.LENGTH_SHORT).show()
             }

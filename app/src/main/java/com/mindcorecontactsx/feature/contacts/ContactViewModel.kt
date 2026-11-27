@@ -8,6 +8,7 @@ import com.mindcorecontactsx.core.common.PhoneUtils
 import com.mindcorecontactsx.core.common.RtlUtils
 import com.mindcorecontactsx.core.contactsprovider.ContactDraft
 import com.mindcorecontactsx.core.contactsprovider.ContactDraftEditor
+import com.mindcorecontactsx.core.contactsprovider.ContactSearchEngine
 import com.mindcorecontactsx.core.database.ContactDao
 import com.mindcorecontactsx.core.database.ContactDatabase
 import com.mindcorecontactsx.core.model.Contact
@@ -30,6 +31,7 @@ import java.util.UUID
 
 data class ContactUiState(
     val contacts: List<Contact> = emptyList(),
+    val totalCount: Int = 0,
     val searchQuery: String = "",
     val selectedContact: Contact? = null,
     val isLoading: Boolean = false,
@@ -61,23 +63,19 @@ class ContactViewModel(
     val allContacts: Flow<List<Contact>> = contactDao.observeAll()
 
     /**
-     * Reactive contact list automatically switching between full observation and parameterized
-     * Room search queries whenever [searchQuery] changes.
+     * Reactive contact list filtered in real-time by name, phone number (including formatted
+     * and Persian/Arabic digits), email, or notes whenever [searchQuery] or Room data changes.
      */
-    val contacts: StateFlow<List<Contact>> = _searchQuery
-        .flatMapLatest { query ->
-            val trimmed = query.trim()
-            if (trimmed.isEmpty()) {
-                contactDao.observeAll()
-            } else {
-                contactDao.search(trimmed)
-            }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = emptyList()
-        )
+    val contacts: StateFlow<List<Contact>> = combine(
+        allContacts,
+        _searchQuery
+    ) { all, query ->
+        ContactSearchEngine.search(all, query)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
 
     /**
      * Reactively exposes the currently selected contact synchronized with Room updates.
@@ -94,22 +92,25 @@ class ContactViewModel(
     )
 
     /**
-     * Unified UI state combining reactive Room contacts, search query, selection, and feedback.
+     * Unified UI state combining reactive Room contacts, total count, search query, selection, and feedback.
      */
     val uiState: StateFlow<ContactUiState> = combine(
         contacts,
+        allContacts,
         _searchQuery,
         selectedContact,
-        _isLoading,
-        combine(_statusMessage, _errorMessage) { status, error -> status to error }
-    ) { currentContacts, query, selected, loading, feedback ->
+        combine(_isLoading, _statusMessage, _errorMessage) { loading, status, error ->
+            Triple(loading, status, error)
+        }
+    ) { currentContacts, fullList, query, selected, statusTriple ->
         ContactUiState(
             contacts = currentContacts,
+            totalCount = fullList.size,
             searchQuery = query,
             selectedContact = selected,
-            isLoading = loading,
-            statusMessage = feedback.first,
-            errorMessage = feedback.second
+            isLoading = statusTriple.first,
+            statusMessage = statusTriple.second,
+            errorMessage = statusTriple.third
         )
     }.stateIn(
         scope = viewModelScope,
