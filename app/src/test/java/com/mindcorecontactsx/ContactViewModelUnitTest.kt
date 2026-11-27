@@ -55,6 +55,12 @@ class ContactViewModelUnitTest {
             store.value = store.value.map { if (it.id == contact.id) contact else it }
         }
 
+        override suspend fun updatePhotoUri(contactId: String, photoUri: String?, updatedAt: Long) {
+            store.value = store.value.map {
+                if (it.id == contactId) it.copy(photoUri = photoUri, updatedAt = updatedAt) else it
+            }
+        }
+
         override suspend fun delete(contact: Contact) {
             store.value = store.value.filterNot { it.id == contact.id }
         }
@@ -215,6 +221,47 @@ class ContactViewModelUnitTest {
         viewModel.onSearchQueryChanged("")
         advanceUntilIdle()
         assertEquals(2, viewModel.contacts.value.size)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun testPhotoUriPersistenceAndUpdate() = runTest(mainDispatcher) {
+        val fakeDao = FakeContactDao()
+        val viewModel = ContactViewModel(fakeDao, mainDispatcher)
+
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+
+        val initialPhoto = "file:///data/user/0/com.mindcorecontactsx/files/contact_photos/cam_1.jpg"
+        viewModel.insertContact(
+            name = "Nima Safari",
+            phone = "09120001122",
+            email = "nima@example.com",
+            notes = "Photographer",
+            photoUri = initialPhoto
+        )
+        advanceUntilIdle()
+
+        val inserted = viewModel.contacts.value.firstOrNull()
+        assertNotNull(inserted)
+        assertEquals(initialPhoto, inserted?.photoUri)
+        assertEquals(initialPhoto, inserted?.resolvedPhotoUri)
+
+        // Update photo URI directly
+        val replacementPhoto = "file:///data/user/0/com.mindcorecontactsx/files/contact_photos/pick_2.jpg"
+        viewModel.updateContactPhoto(inserted!!.id, replacementPhoto)
+        advanceUntilIdle()
+
+        val updated = viewModel.observeContactById(inserted.id).first()
+        assertEquals(replacementPhoto, updated?.photoUri)
+
+        // Clear photo URI
+        viewModel.updateContactPhoto(inserted.id, null)
+        advanceUntilIdle()
+        val cleared = viewModel.observeContactById(inserted.id).first()
+        assertNull(cleared?.photoUri)
 
         collectJob.cancel()
     }

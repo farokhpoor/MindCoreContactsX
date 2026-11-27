@@ -74,6 +74,54 @@ class BiometricAuthManager(
         }
     }
 
+    fun prepareCryptoObject(): BiometricKeystoreManager.CipherInitResult {
+        return keystoreManager.getCipherForAuthentication()
+    }
+
+    fun verifyUnlockedCipher(cipher: javax.crypto.Cipher?): Boolean {
+        return keystoreManager.verifyUnlockedCipher(cipher)
+    }
+
+    fun buildCryptoPromptInfo(
+        title: String = "احراز هویت امن",
+        subtitle: String = "ورود به برنامه MindCore Contacts X",
+        description: String = "برای دسترسی به لیست مخاطبین، اثر انگشت یا چهره خود را تأیید کنید"
+    ): BiometricPrompt.PromptInfo {
+        val allowCredentialFallback = canUseDeviceCredential()
+        return BiometricPrompt.PromptInfo.Builder()
+            .setTitle(title)
+            .setSubtitle(subtitle)
+            .setDescription(description)
+            .setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG)
+            .setNegativeButtonText(
+                if (allowCredentialFallback) "استفاده از رمز دستگاه" else "انصراف"
+            )
+            .setConfirmationRequired(false)
+            .build()
+    }
+
+    fun buildDeviceCredentialPromptInfo(
+        title: String = "احراز هویت امن",
+        subtitle: String = "ورود به برنامه MindCore Contacts X",
+        description: String = "برای مشاهده لیست مخاطبین، اثر انگشت یا رمز/الگوی دستگاه را وارد کنید"
+    ): BiometricPrompt.PromptInfo {
+        val authenticators = if (canUseDeviceCredential()) {
+            deviceCredentialCombinedAuthenticators()
+        } else {
+            Authenticators.BIOMETRIC_WEAK
+        }
+        val builder = BiometricPrompt.PromptInfo.Builder()
+            .setTitle(title)
+            .setSubtitle(subtitle)
+            .setDescription(description)
+            .setAllowedAuthenticators(authenticators)
+
+        if ((authenticators and Authenticators.DEVICE_CREDENTIAL) == 0) {
+            builder.setNegativeButtonText("انصراف")
+        }
+        return builder.build()
+    }
+
     /**
      * Launches an AndroidX BiometricPrompt. When [preferCryptoBinding] is true and strong
      * biometrics are available, binds the prompt to an Android Keystore AES-256-GCM

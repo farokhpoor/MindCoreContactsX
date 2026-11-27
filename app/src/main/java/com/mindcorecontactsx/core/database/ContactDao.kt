@@ -25,6 +25,13 @@ interface ContactDao {
     @Update
     suspend fun update(contact: Contact)
 
+    @Query("UPDATE contacts SET photoUri = :photoUri, updatedAt = :updatedAt WHERE id = :contactId")
+    suspend fun updatePhotoUri(
+        contactId: String,
+        photoUri: String?,
+        updatedAt: Long = System.currentTimeMillis()
+    )
+
     @Delete
     suspend fun delete(contact: Contact)
 

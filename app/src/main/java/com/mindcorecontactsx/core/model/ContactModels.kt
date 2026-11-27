@@ -91,7 +91,8 @@ data class Contact(
     val fields: List<ContactField> = emptyList(),
     val sourceLinks: List<SourceLink> = emptyList(),
     val isStale: Boolean = false,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val photoUri: String? = null
 ) {
     val effectiveName: String
         get() = name.ifBlank { displayName }
@@ -144,4 +145,8 @@ data class Contact(
         get() = notes.ifBlank {
             fields.firstOrNull { it.mimeType == ContactMimeTypes.NOTE }?.rawValue ?: ""
         }
+
+    val resolvedPhotoUri: String?
+        get() = photoUri?.takeIf { it.isNotBlank() }
+            ?: fields.firstOrNull { it.mimeType == ContactMimeTypes.PHOTO }?.rawValue?.takeIf { it.isNotBlank() }
 }

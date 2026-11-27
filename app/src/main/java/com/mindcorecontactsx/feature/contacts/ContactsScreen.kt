@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -84,9 +85,11 @@ import kotlinx.coroutines.launch
 fun ContactsScreen(
     viewModel: ContactsViewModel,
     contactViewModel: ContactViewModel? = null,
-    onSendSmsClick: (Contact) -> Unit = {}
+    onSendSmsClick: (Contact) -> Unit = {},
+    onContactClick: ((Contact) -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsState()
+    val allMergedContacts by viewModel.allContacts.collectAsState()
     val roomState = contactViewModel?.uiState?.collectAsState()?.value
     val roomContactIds = remember(roomState?.contacts) {
         roomState?.contacts?.map { it.id }?.toSet().orEmpty()
@@ -94,7 +97,7 @@ fun ContactsScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
-    var selectedContactForDetail by remember { mutableStateOf<Contact?>(null) }
+    var selectedContactIdForDetail by remember { mutableStateOf<String?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showLocalRoomOnly by remember { mutableStateOf(false) }
 
@@ -143,6 +146,49 @@ fun ContactsScreen(
         }
     }
 
+    if (onContactClick == null && selectedContactIdForDetail != null) {
+        val activeId = selectedContactIdForDetail!!
+        val selected = allMergedContacts.firstOrNull { it.id == activeId }
+            ?: state.contacts.firstOrNull { it.id == activeId }
+        val isLocal = activeId in roomContactIds || viewModel.isPersistedContact(activeId)
+        BackHandler { selectedContactIdForDetail = null }
+        ContactDetailScreen(
+            contact = selected,
+            isLocalRoomContact = isLocal,
+            onNavigateBack = { selectedContactIdForDetail = null },
+            onSendSmsClick = {
+                selectedContactIdForDetail = null
+                onSendSmsClick(it)
+            },
+            onEditContact = if (contactViewModel != null && selected != null) {
+                { name, phone, email, notes, photoUri ->
+                    contactViewModel.updateContactPreservingMetadata(
+                        original = selected,
+                        name = name,
+                        phone = phone,
+                        email = email,
+                        notes = notes,
+                        photoUri = photoUri
+                    )
+                }
+            } else null,
+            onPhotoChanged = if (contactViewModel != null && selected != null) {
+                { newPhotoUri ->
+                    contactViewModel.updateContactPhoto(selected, newPhotoUri)
+                }
+            } else null,
+            onDeleteContact = { toDelete ->
+                val wasPersisted = toDelete.id in roomContactIds || viewModel.isPersistedContact(toDelete.id)
+                viewModel.deleteContact(toDelete)
+                if (wasPersisted && contactViewModel != null) {
+                    contactViewModel.deleteContact(toDelete)
+                }
+                Toast.makeText(context, "مخاطب حذف شد", Toast.LENGTH_SHORT).show()
+            }
+        )
+        return
+    }
+
     if (showLocalRoomOnly && contactViewModel != null) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
@@ -170,7 +216,8 @@ fun ContactsScreen(
             }
             ContactListScreen(
                 viewModel = contactViewModel,
-                onSendSmsClick = onSendSmsClick
+                onSendSmsClick = onSendSmsClick,
+                onContactClick = onContactClick
             )
         }
         return
@@ -373,7 +420,13 @@ fun ContactsScreen(
                                 ContactItemCard(
                                     contact = contact,
                                     context = context,
-                                    onClick = { selectedContactForDetail = contact }
+                                    onClick = {
+                                        if (onContactClick != null) {
+                                            onContactClick(contact)
+                                        } else {
+                                            selectedContactIdForDetail = contact.id
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -383,37 +436,18 @@ fun ContactsScreen(
         }
     }
 
-    // Modal BottomSheet on Contact Click
-    selectedContactForDetail?.let { contact ->
-        val isLocalRoomContact = contact.id in roomContactIds
-        ContactDetailBottomSheet(
-            contact = contact,
-            onDismiss = { selectedContactForDetail = null },
-            onSendSmsClick = {
-                selectedContactForDetail = null
-                onSendSmsClick(it)
-            },
-            onDeleteClick = if (isLocalRoomContact && contactViewModel != null) {
-                {
-                    contactViewModel.deleteContact(contact)
-                    selectedContactForDetail = null
-                    Toast.makeText(context, "مخاطب از پایگاه داده حذف شد", Toast.LENGTH_SHORT).show()
-                }
-            } else null
-        )
-    }
-
     // Add New Contact ModalBottomSheet
     if (showAddDialog) {
         AddContactBottomSheet(
             onDismiss = { showAddDialog = false },
-            onSaveContact = { name, phone, email, notes ->
+            onSaveContact = { name, phone, email, notes, photoUri ->
                 if (contactViewModel != null) {
                     contactViewModel.insertContact(
                         name = name,
                         phone = phone,
                         email = email,
-                        notes = notes
+                        notes = notes,
+                        photoUri = photoUri
                     )
                 } else {
                     viewModel.addContact(
@@ -421,7 +455,8 @@ fun ContactsScreen(
                             displayName = name,
                             primaryPhone = phone,
                             email = email,
-                            notes = notes
+                            notes = notes,
+                            photoUri = photoUri
                         )
                     )
                 }
@@ -456,21 +491,12 @@ fun ContactItemCard(
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Elegant Styled Avatar Box
-            Box(
-                modifier = Modifier
-                    .size(50.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = initial.ifBlank { "?" },
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 18.sp
-                )
-            }
+            ContactAvatar(
+                name = contact.effectiveName,
+                photoUri = contact.resolvedPhotoUri,
+                size = 50.dp,
+                fontSize = 18.sp
+            )
 
             Spacer(modifier = Modifier.width(16.dp))
 

@@ -1,10 +1,13 @@
 package com.mindcorecontactsx
 
+import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -61,10 +64,12 @@ import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.mindcorecontactsx.core.designsystem.GlassBorderMint
 import com.mindcorecontactsx.core.designsystem.GoldAccent
 import com.mindcorecontactsx.core.designsystem.LockScreenOverlay
@@ -73,10 +78,13 @@ import com.mindcorecontactsx.core.designsystem.SecuritySettingsSheet
 import com.mindcorecontactsx.core.security.AuthMethod
 import com.mindcorecontactsx.core.security.BiometricAuthManager
 import com.mindcorecontactsx.core.security.BiometricAuthResult
+import com.mindcorecontactsx.core.security.BiometricKeystoreManager
+import com.mindcorecontactsx.core.security.BiometricStatus
 import com.mindcorecontactsx.core.security.SecuritySessionUiState
 import com.mindcorecontactsx.core.security.SecuritySessionViewModel
 import com.mindcorecontactsx.feature.backup.BackupRestoreScreen
 import com.mindcorecontactsx.feature.backup.BackupViewModel
+import com.mindcorecontactsx.feature.contacts.ContactDetailScreen
 import com.mindcorecontactsx.feature.contacts.ContactListScreen
 import com.mindcorecontactsx.feature.contacts.ContactViewModel
 import com.mindcorecontactsx.feature.contacts.ContactsScreen
@@ -110,10 +118,191 @@ class MainActivity : FragmentActivity() {
     private val autoResponderViewModel: AutoResponderViewModel by viewModels()
 
     private lateinit var biometricAuthManager: BiometricAuthManager
+    private lateinit var appBiometricPrompt: BiometricPrompt
+    private var activePromptUsesCryptoBinding: Boolean = false
+
+    companion object {
+        private const val KEY_ACTIVE_PROMPT_CRYPTO = "active_prompt_uses_crypto_binding"
+    }
+
+    private fun createAppBiometricPrompt(): BiometricPrompt {
+        val executor = ContextCompat.getMainExecutor(this)
+        val callback = object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                super.onAuthenticationSucceeded(result)
+                if (activePromptUsesCryptoBinding) {
+                    val unlockedCipher = result.cryptoObject?.cipher
+                    if (biometricAuthManager.verifyUnlockedCipher(unlockedCipher)) {
+                        securityViewModel.onBiometricAuthResult(
+                            BiometricAuthResult.Success(
+                                method = AuthMethod.CRYPTO_BIOMETRIC,
+                                cryptoCipher = unlockedCipher
+                            ),
+                            forVault = false
+                        )
+                    } else {
+                        securityViewModel.onBiometricAuthResult(
+                            BiometricAuthResult.Error(
+                                errorCode = BiometricPrompt.ERROR_UNABLE_TO_PROCESS,
+                                message = "تأیید رمزنگاری Keystore ناموفق بود. لطفاً دوباره تلاش کنید."
+                            ),
+                            forVault = false
+                        )
+                    }
+                } else {
+                    securityViewModel.onBiometricAuthResult(
+                        BiometricAuthResult.Success(
+                            method = AuthMethod.BIOMETRIC_OR_CREDENTIAL,
+                            cryptoCipher = result.cryptoObject?.cipher
+                        ),
+                        forVault = false
+                    )
+                }
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                super.onAuthenticationError(errorCode, errString)
+                when (errorCode) {
+                    BiometricPrompt.ERROR_NEGATIVE_BUTTON -> {
+                        if (activePromptUsesCryptoBinding && biometricAuthManager.canUseDeviceCredential()) {
+                            launchDeviceCredentialFallbackPrompt()
+                        } else {
+                            securityViewModel.onBiometricAuthResult(
+                                BiometricAuthResult.Cancelled,
+                                forVault = false
+                            )
+                        }
+                    }
+
+                    BiometricPrompt.ERROR_USER_CANCELED,
+                    BiometricPrompt.ERROR_CANCELED -> {
+                        securityViewModel.onBiometricAuthResult(
+                            BiometricAuthResult.Cancelled,
+                            forVault = false
+                        )
+                    }
+
+                    BiometricPrompt.ERROR_LOCKOUT,
+                    BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> {
+                        securityViewModel.onBiometricAuthResult(
+                            BiometricAuthResult.Error(
+                                errorCode = errorCode,
+                                message = "تلاش‌های ناموفق بیش از حد مجاز. سنسور بیومتریک موقتاً قفل شد: $errString",
+                                isLockout = true
+                            ),
+                            forVault = false
+                        )
+                    }
+
+                    else -> {
+                        securityViewModel.onBiometricAuthResult(
+                            BiometricAuthResult.Error(
+                                errorCode = errorCode,
+                                message = errString.toString()
+                            ),
+                            forVault = false
+                        )
+                    }
+                }
+            }
+
+            override fun onAuthenticationFailed() {
+                super.onAuthenticationFailed()
+                securityViewModel.onBiometricAuthResult(
+                    BiometricAuthResult.FailedAttempt,
+                    forVault = false
+                )
+            }
+        }
+        return BiometricPrompt(this, executor, callback)
+    }
+
+    private fun launchDeviceCredentialFallbackPrompt() {
+        activePromptUsesCryptoBinding = false
+        try {
+            val promptInfo = biometricAuthManager.buildDeviceCredentialPromptInfo(
+                title = "احراز هویت امن",
+                subtitle = "ورود به لیست مخاطبین MindCore Contacts X",
+                description = "لطفاً اثر انگشت یا رمز/الگوی قفل دستگاه خود را وارد کنید"
+            )
+            appBiometricPrompt.authenticate(promptInfo)
+        } catch (t: Throwable) {
+            securityViewModel.onBiometricAuthResult(
+                BiometricAuthResult.Error(
+                    errorCode = BiometricPrompt.ERROR_UNABLE_TO_PROCESS,
+                    message = t.localizedMessage ?: "امکان اجرای پنجره احراز هویت وجود ندارد."
+                ),
+                forVault = false
+            )
+        }
+    }
+
+    /**
+     * Triggers AndroidX [BiometricPrompt] authentication requiring fingerprint/biometric
+     * or device credentials (PIN, pattern, or password) before revealing the contact list.
+     */
+    private fun authenticateBeforeShowingContacts() {
+        securityViewModel.refreshBiometricStatus()
+        val state = securityViewModel.uiState.value
+        val status = state.biometricStatus
+        if (!status.canUseSystemPrompt) {
+            securityViewModel.onBiometricAuthResult(
+                BiometricAuthResult.Error(
+                    errorCode = BiometricPrompt.ERROR_NO_BIOMETRICS,
+                    message = status.displayLabelFa
+                ),
+                forVault = false
+            )
+            return
+        }
+
+        if (state.config.useCryptoObjectBinding && status == BiometricStatus.AVAILABLE_STRONG) {
+            when (val cipherResult = biometricAuthManager.prepareCryptoObject()) {
+                is BiometricKeystoreManager.CipherInitResult.Ready -> {
+                    activePromptUsesCryptoBinding = true
+                    try {
+                        val promptInfo = biometricAuthManager.buildCryptoPromptInfo(
+                            title = "احراز هویت امن",
+                            subtitle = "ورود به برنامه MindCore Contacts X",
+                            description = "برای دسترسی به لیست مخاطبین و داده‌های رمزنگاری‌شده هویت خود را تأیید کنید"
+                        )
+                        appBiometricPrompt.authenticate(
+                            promptInfo,
+                            BiometricPrompt.CryptoObject(cipherResult.cipher)
+                        )
+                        return
+                    } catch (_: Throwable) {
+                        // Fall through to standard BiometricPrompt with device credentials
+                    }
+                }
+
+                is BiometricKeystoreManager.CipherInitResult.KeyInvalidated -> {
+                    securityViewModel.onBiometricAuthResult(
+                        BiometricAuthResult.KeyInvalidated,
+                        forVault = false
+                    )
+                    return
+                }
+
+                is BiometricKeystoreManager.CipherInitResult.Unavailable -> Unit
+            }
+        }
+
+        launchDeviceCredentialFallbackPrompt()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_ACTIVE_PROMPT_CRYPTO, activePromptUsesCryptoBinding)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        activePromptUsesCryptoBinding =
+            savedInstanceState?.getBoolean(KEY_ACTIVE_PROMPT_CRYPTO, false) ?: false
         biometricAuthManager = BiometricAuthManager(this)
+        // Register BiometricPrompt in onCreate so authentication callbacks survive configuration changes
+        appBiometricPrompt = createAppBiometricPrompt()
 
         // Lifecycle-aware background auto-lock & biometric status refresh
         lifecycle.addObserver(
@@ -145,16 +334,7 @@ class MainActivity : FragmentActivity() {
                     }
 
                     fun triggerAppBiometricAuth() {
-                        securityViewModel.refreshBiometricStatus()
-                        biometricAuthManager.authenticate(
-                            activity = this@MainActivity,
-                            title = "احراز هویت امن",
-                            subtitle = "ورود به برنامه MindCore Contacts X",
-                            description = "برای دسترسی به مخاطبین و داده‌های رمزنگاری‌شده هویت خود را تأیید کنید",
-                            preferCryptoBinding = securityState.config.useCryptoObjectBinding
-                        ) { result ->
-                            securityViewModel.onBiometricAuthResult(result, forVault = false)
-                        }
+                        authenticateBeforeShowingContacts()
                     }
 
                     fun triggerVaultBiometricAuth() {
@@ -402,6 +582,7 @@ fun MainAppScaffold(
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: "contacts"
+    val isContactDetailRoute = currentRoute.startsWith("contact_detail/")
 
     val statusSubtitle = when {
         securityState.isTemporaryUnprotectedSession -> "BIOMETRIC NOT ENROLLED • TAP TO SETUP"
@@ -413,7 +594,8 @@ fun MainAppScaffold(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
-            TopAppBar(
+            if (!isContactDetailRoute) {
+                TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
@@ -479,8 +661,10 @@ fun MainAppScaffold(
                     }
                 }
             )
+            }
         },
         bottomBar = {
+            if (!isContactDetailRoute) {
             NavigationBar(
                 containerColor = MaterialTheme.colorScheme.surface,
                 tonalElevation = 6.dp
@@ -570,6 +754,7 @@ fun MainAppScaffold(
                     )
                 )
             }
+            }
         }
     ) { innerPadding ->
         NavHost(
@@ -584,6 +769,9 @@ fun MainAppScaffold(
                     onSendSmsClick = { contact ->
                         smsViewModel.setRecipient(contact.primaryPhone ?: "", contact.displayName)
                         navController.navigate("sms")
+                    },
+                    onContactClick = { contact ->
+                        navController.navigate("contact_detail/${Uri.encode(contact.id)}")
                     }
                 )
             }
@@ -593,6 +781,55 @@ fun MainAppScaffold(
                     onSendSmsClick = { contact ->
                         smsViewModel.setRecipient(contact.primaryPhone ?: "", contact.displayName)
                         navController.navigate("sms")
+                    },
+                    onContactClick = { contact ->
+                        navController.navigate("contact_detail/${Uri.encode(contact.id)}")
+                    }
+                )
+            }
+            composable(
+                route = "contact_detail/{contactId}",
+                arguments = listOf(navArgument("contactId") { type = NavType.StringType })
+            ) { backStackEntry ->
+                val encodedId = backStackEntry.arguments?.getString("contactId").orEmpty()
+                val contactId = Uri.decode(encodedId)
+                val roomContact by remember(contactId) {
+                    contactViewModel.observeContactById(contactId)
+                }.collectAsState(initial = null)
+                val mergedContact by remember(contactId) {
+                    contactsViewModel.observeContactById(contactId)
+                }.collectAsState(initial = null)
+                val activeContact = roomContact ?: mergedContact
+                val isLocalRoom = roomContact != null || contactsViewModel.isPersistedContact(contactId)
+
+                ContactDetailScreen(
+                    contact = activeContact,
+                    isLocalRoomContact = isLocalRoom,
+                    onNavigateBack = { navController.popBackStack() },
+                    onSendSmsClick = { contact ->
+                        smsViewModel.setRecipient(contact.primaryPhone ?: "", contact.effectiveName)
+                        navController.navigate("sms")
+                    },
+                    onEditContact = if (activeContact != null) {
+                        { name, phone, email, notes, photoUri ->
+                            contactViewModel.updateContactPreservingMetadata(
+                                original = activeContact,
+                                name = name,
+                                phone = phone,
+                                email = email,
+                                notes = notes,
+                                photoUri = photoUri
+                            )
+                        }
+                    } else null,
+                    onPhotoChanged = if (activeContact != null) {
+                        { newPhotoUri ->
+                            contactViewModel.updateContactPhoto(activeContact, newPhotoUri)
+                        }
+                    } else null,
+                    onDeleteContact = { contactToDelete ->
+                        contactsViewModel.deleteContact(contactToDelete)
+                        contactViewModel.deleteContact(contactToDelete)
                     }
                 )
             }

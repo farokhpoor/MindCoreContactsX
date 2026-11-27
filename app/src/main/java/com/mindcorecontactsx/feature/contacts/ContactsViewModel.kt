@@ -11,9 +11,11 @@ import com.mindcorecontactsx.core.contactsprovider.ContactsProviderReader
 import com.mindcorecontactsx.core.database.ContactPersistenceRepository
 import com.mindcorecontactsx.core.model.AccountSource
 import com.mindcorecontactsx.core.model.Contact
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 data class ContactsUiState(
@@ -32,6 +34,9 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
 
     private val _uiState = MutableStateFlow(ContactsUiState())
     val uiState: StateFlow<ContactsUiState> = _uiState.asStateFlow()
+
+    private val _allContacts = MutableStateFlow<List<Contact>>(emptyList())
+    val allContacts: StateFlow<List<Contact>> = _allContacts.asStateFlow()
 
     private var providerContacts: List<Contact> = emptyList()
     private var persistedContacts: List<Contact> = emptyList()
@@ -59,12 +64,18 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun refreshFilteredContacts() {
+        val merged = mergedContacts()
+        _allContacts.value = merged
         val filtered = ContactSearchEngine.search(
-            mergedContacts(),
+            merged,
             _uiState.value.searchQuery,
             _uiState.value.selectedAccountId
         )
         _uiState.value = _uiState.value.copy(contacts = filtered)
+    }
+
+    fun observeContactById(contactId: String): Flow<Contact?> {
+        return allContacts.map { list -> list.firstOrNull { it.id == contactId } }
     }
 
     fun loadContacts() {
@@ -77,8 +88,10 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
             when (val result = reader.readAllContacts()) {
                 is McxResult.Success -> {
                     providerContacts = result.data
+                    val merged = mergedContacts()
+                    _allContacts.value = merged
                     val filtered = ContactSearchEngine.search(
-                        mergedContacts(),
+                        merged,
                         _uiState.value.searchQuery,
                         _uiState.value.selectedAccountId
                     )
@@ -89,8 +102,10 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
                 is McxResult.Error -> {
+                    val merged = mergedContacts()
+                    _allContacts.value = merged
                     val filtered = ContactSearchEngine.search(
-                        mergedContacts(),
+                        merged,
                         _uiState.value.searchQuery,
                         _uiState.value.selectedAccountId
                     )

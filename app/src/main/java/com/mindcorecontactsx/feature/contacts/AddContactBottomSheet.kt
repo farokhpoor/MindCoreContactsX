@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun AddContactBottomSheet(
     onDismiss: () -> Unit,
-    onSaveContact: (name: String, phone: String, email: String, notes: String) -> Unit
+    onSaveContact: (name: String, phone: String, email: String, notes: String, photoUri: String?) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -62,6 +62,7 @@ fun AddContactBottomSheet(
     var phone by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
+    var photoUri by remember { mutableStateOf<String?>(null) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(
@@ -105,6 +106,13 @@ fun AddContactBottomSheet(
             }
 
             Spacer(modifier = Modifier.height(4.dp))
+
+            ContactPhotoPickerSection(
+                name = name,
+                photoUri = photoUri,
+                onPhotoSelected = { photoUri = it },
+                avatarSize = 76.dp
+            )
 
             OutlinedTextField(
                 value = name,
@@ -237,7 +245,8 @@ fun AddContactBottomSheet(
                                 name.trim(),
                                 phone.trim(),
                                 email.trim(),
-                                notes.trim()
+                                notes.trim(),
+                                photoUri
                             )
                             onDismiss()
                         }

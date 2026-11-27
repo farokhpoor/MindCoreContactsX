@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -26,10 +27,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
@@ -97,7 +100,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun ContactListScreen(
     viewModel: ContactViewModel,
-    onSendSmsClick: (Contact) -> Unit = {}
+    onSendSmsClick: (Contact) -> Unit = {},
+    onContactClick: ((Contact) -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val contacts by viewModel.contacts.collectAsStateWithLifecycle()
@@ -107,8 +111,44 @@ fun ContactListScreen(
 
     var showAddDialog by remember { mutableStateOf(false) }
     var editingContact by remember { mutableStateOf<Contact?>(null) }
-    var detailContact by remember { mutableStateOf<Contact?>(null) }
+    var detailContactId by remember { mutableStateOf<String?>(null) }
     var suppressNextStatusSnackbar by remember { mutableStateOf(false) }
+
+    if (onContactClick == null && detailContactId != null) {
+        val activeId = detailContactId!!
+        val selected by remember(activeId) { viewModel.observeContactById(activeId) }
+            .collectAsStateWithLifecycle(initialValue = contacts.firstOrNull { it.id == activeId })
+        BackHandler { detailContactId = null }
+        ContactDetailScreen(
+            contact = selected,
+            isLocalRoomContact = true,
+            onNavigateBack = { detailContactId = null },
+            onSendSmsClick = {
+                detailContactId = null
+                onSendSmsClick(it)
+            },
+            onEditContact = { name, phone, email, notes, photoUri ->
+                val target = selected
+                if (target != null) {
+                    viewModel.updateContactPreservingMetadata(
+                        original = target,
+                        name = name,
+                        phone = phone,
+                        email = email,
+                        notes = notes,
+                        photoUri = photoUri
+                    )
+                }
+            },
+            onPhotoChanged = { newPhotoUri ->
+                viewModel.updateContactPhoto(activeId, newPhotoUri)
+            },
+            onDeleteContact = { toDelete ->
+                viewModel.deleteContact(toDelete)
+            }
+        )
+        return
+    }
 
     fun deleteContactWithUndo(contact: Contact) {
         suppressNextStatusSnackbar = true
@@ -287,7 +327,13 @@ fun ContactListScreen(
                             RoomContactListCard(
                                 contact = contact,
                                 context = context,
-                                onClick = { detailContact = contact },
+                                onClick = {
+                                    if (onContactClick != null) {
+                                        onContactClick(contact)
+                                    } else {
+                                        detailContactId = contact.id
+                                    }
+                                },
                                 onEditClick = { editingContact = contact },
                                 onDeleteClick = { deleteContactWithUndo(contact) }
                             )
@@ -301,12 +347,13 @@ fun ContactListScreen(
     if (showAddDialog) {
         AddContactBottomSheet(
             onDismiss = { showAddDialog = false },
-            onSaveContact = { name, phone, email, notes ->
+            onSaveContact = { name, phone, email, notes, photoUri ->
                 viewModel.insertContact(
                     name = name,
                     phone = phone,
                     email = email,
-                    notes = notes
+                    notes = notes,
+                    photoUri = photoUri
                 )
             }
         )
@@ -316,30 +363,16 @@ fun ContactListScreen(
         EditContactDialog(
             contact = contactToEdit,
             onDismiss = { editingContact = null },
-            onSave = { name, phone, email, notes ->
-                viewModel.updateContact(
-                    contactId = contactToEdit.id,
+            onSave = { name, phone, email, notes, photoUri ->
+                viewModel.updateContactPreservingMetadata(
+                    original = contactToEdit,
                     name = name,
                     phone = phone,
                     email = email,
-                    notes = notes
+                    notes = notes,
+                    photoUri = photoUri
                 )
                 editingContact = null
-            }
-        )
-    }
-
-    detailContact?.let { contact ->
-        ContactDetailBottomSheet(
-            contact = contact,
-            onDismiss = { detailContact = null },
-            onSendSmsClick = {
-                detailContact = null
-                onSendSmsClick(it)
-            },
-            onDeleteClick = {
-                viewModel.deleteContact(contact)
-                detailContact = null
             }
         )
     }
@@ -532,20 +565,12 @@ private fun RoomContactListCard(
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = initial.ifBlank { "?" },
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 18.sp
-                )
-            }
+            ContactAvatar(
+                name = displayTitle,
+                photoUri = contact.resolvedPhotoUri,
+                size = 48.dp,
+                fontSize = 18.sp
+            )
 
             Spacer(modifier = Modifier.width(14.dp))
 
@@ -659,15 +684,16 @@ private fun RoomContactListCard(
 }
 
 @Composable
-private fun EditContactDialog(
+internal fun EditContactDialog(
     contact: Contact,
     onDismiss: () -> Unit,
-    onSave: (name: String, phone: String, email: String, notes: String) -> Unit
+    onSave: (name: String, phone: String, email: String, notes: String, photoUri: String?) -> Unit
 ) {
     var name by remember(contact.id) { mutableStateOf(contact.effectiveName) }
     var phone by remember(contact.id) { mutableStateOf(contact.primaryPhone.orEmpty()) }
     var email by remember(contact.id) { mutableStateOf(contact.primaryEmail.orEmpty()) }
     var notes by remember(contact.id) { mutableStateOf(contact.resolvedNotes) }
+    var photoUri by remember(contact.id) { mutableStateOf(contact.resolvedPhotoUri) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -676,7 +702,16 @@ private fun EditContactDialog(
             Text("ویرایش مخاطب", fontWeight = FontWeight.ExtraBold)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ContactPhotoPickerSection(
+                    name = name,
+                    photoUri = photoUri,
+                    onPhotoSelected = { photoUri = it },
+                    avatarSize = 72.dp
+                )
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -716,7 +751,7 @@ private fun EditContactDialog(
             Button(
                 onClick = {
                     if (name.isNotBlank() || phone.isNotBlank()) {
-                        onSave(name, phone, email, notes)
+                        onSave(name, phone, email, notes, photoUri)
                     }
                 },
                 shape = RoundedCornerShape(12.dp),

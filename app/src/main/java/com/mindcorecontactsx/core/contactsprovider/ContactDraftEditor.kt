@@ -14,6 +14,7 @@ data class ContactDraft(
     var primaryPhone: String = "",
     var email: String = "",
     var notes: String = "",
+    var photoUri: String? = null,
     var accountSourceId: String = "acc_local_1"
 )
 
@@ -79,6 +80,18 @@ object ContactDraftEditor {
             )
         }
 
+        val trimmedPhotoUri = draft.photoUri?.trim()?.takeIf { it.isNotEmpty() }
+        if (trimmedPhotoUri != null) {
+            fields.add(
+                ContactField(
+                    contactId = draft.id,
+                    mimeType = ContactMimeTypes.PHOTO,
+                    rawValue = trimmedPhotoUri,
+                    normalizedValue = trimmedPhotoUri
+                )
+            )
+        }
+
         return Contact(
             name = trimmedName,
             phone = trimmedPhone,
@@ -87,7 +100,8 @@ object ContactDraftEditor {
             id = draft.id,
             displayName = trimmedName,
             normalizedName = RtlUtils.normalizePersianText(trimmedName),
-            fields = fields
+            fields = fields,
+            photoUri = trimmedPhotoUri
         )
     }
 }

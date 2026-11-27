@@ -134,12 +134,14 @@ class ContactViewModel(
         name: String,
         phone: String,
         email: String = "",
-        notes: String = ""
+        notes: String = "",
+        photoUri: String? = null
     ) {
         val trimmedName = name.trim()
         val trimmedPhone = phone.trim()
         val trimmedEmail = email.trim()
         val trimmedNotes = notes.trim()
+        val cleanPhotoUri = photoUri?.trim()?.takeIf { it.isNotEmpty() }
 
         if (trimmedName.isBlank() && trimmedPhone.isBlank()) {
             _errorMessage.value = "نام یا شماره تلفن مخاطب نمی‌تواند خالی باشد."
@@ -152,7 +154,8 @@ class ContactViewModel(
             name = trimmedName.ifBlank { trimmedPhone },
             phone = trimmedPhone,
             email = trimmedEmail,
-            notes = trimmedNotes
+            notes = trimmedNotes,
+            photoUri = cleanPhotoUri
         )
         insertContact(contact)
     }
@@ -182,12 +185,14 @@ class ContactViewModel(
         name: String,
         phone: String,
         email: String = "",
-        notes: String = ""
+        notes: String = "",
+        photoUri: String? = null
     ) {
         val trimmedName = name.trim()
         val trimmedPhone = phone.trim()
         val trimmedEmail = email.trim()
         val trimmedNotes = notes.trim()
+        val cleanPhotoUri = photoUri?.trim()?.takeIf { it.isNotEmpty() }
 
         if (trimmedName.isBlank() && trimmedPhone.isBlank()) {
             _errorMessage.value = "نام یا شماره تلفن مخاطب نمی‌تواند خالی باشد."
@@ -199,9 +204,53 @@ class ContactViewModel(
             name = trimmedName.ifBlank { trimmedPhone },
             phone = trimmedPhone,
             email = trimmedEmail,
-            notes = trimmedNotes
+            notes = trimmedNotes,
+            photoUri = cleanPhotoUri
         )
         updateContact(updated)
+    }
+
+    fun updateContactPreservingMetadata(
+        original: Contact,
+        name: String,
+        phone: String,
+        email: String = "",
+        notes: String = "",
+        photoUri: String? = null
+    ) {
+        val trimmedName = name.trim()
+        val trimmedPhone = phone.trim()
+        val trimmedEmail = email.trim()
+        val trimmedNotes = notes.trim()
+        val cleanPhotoUri = photoUri?.trim()?.takeIf { it.isNotEmpty() }
+
+        if (trimmedName.isBlank() && trimmedPhone.isBlank()) {
+            _errorMessage.value = "نام یا شماره تلفن مخاطب نمی‌تواند خالی باشد."
+            return
+        }
+
+        val preservedExtraFields = original.fields.filter { field ->
+            field.mimeType !in setOf(
+                ContactMimeTypes.PHONE,
+                ContactMimeTypes.EMAIL,
+                ContactMimeTypes.NOTE,
+                ContactMimeTypes.PHOTO
+            )
+        }
+        val normalized = buildNormalizedContact(
+            id = original.id,
+            name = trimmedName.ifBlank { trimmedPhone },
+            phone = trimmedPhone,
+            email = trimmedEmail,
+            notes = trimmedNotes,
+            photoUri = cleanPhotoUri
+        )
+        updateContact(
+            normalized.copy(
+                fields = normalized.fields + preservedExtraFields,
+                sourceLinks = original.sourceLinks
+            )
+        )
     }
 
     fun updateContact(contact: Contact) {
@@ -210,10 +259,91 @@ class ContactViewModel(
             _errorMessage.value = null
             try {
                 val refreshed = contact.copy(updatedAt = System.currentTimeMillis())
-                contactDao.update(refreshed)
+                val existing = contactDao.getById(refreshed.id)
+                if (existing != null) {
+                    contactDao.update(refreshed)
+                } else {
+                    contactDao.insert(refreshed)
+                }
                 _statusMessage.value = "اطلاعات مخاطب به‌روزرسانی شد."
             } catch (e: Exception) {
                 _errorMessage.value = "خطا در ویرایش مخاطب: ${e.localizedMessage ?: "نامشخص"}"
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+
+    fun updateContactPhoto(contactId: String, photoUri: String?) {
+        viewModelScope.launch(ioDispatcher) {
+            _isLoading.value = true
+            _errorMessage.value = null
+            try {
+                val cleanPhotoUri = photoUri?.trim()?.takeIf { it.isNotEmpty() }
+                contactDao.updatePhotoUri(
+                    contactId = contactId,
+                    photoUri = cleanPhotoUri,
+                    updatedAt = System.currentTimeMillis()
+                )
+                _statusMessage.value = if (cleanPhotoUri != null) {
+                    "تصویر مخاطب ذخیره شد."
+                } else {
+                    "تصویر مخاطب حذف شد."
+                }
+            } catch (e: Exception) {
+                _errorMessage.value = "خطا در ذخیره تصویر مخاطب: ${e.localizedMessage ?: "نامشخص"}"
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+
+    fun updateContactPhoto(contact: Contact, photoUri: String?) {
+        viewModelScope.launch(ioDispatcher) {
+            _isLoading.value = true
+            _errorMessage.value = null
+            try {
+                val cleanPhotoUri = photoUri?.trim()?.takeIf { it.isNotEmpty() }
+                val existing = contactDao.getById(contact.id)
+                if (existing != null) {
+                    contactDao.updatePhotoUri(
+                        contactId = contact.id,
+                        photoUri = cleanPhotoUri,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                } else {
+                    val updatedFields = contact.fields.filterNot { it.mimeType == ContactMimeTypes.PHOTO } +
+                        if (cleanPhotoUri != null) {
+                            listOf(
+                                ContactField(
+                                    contactId = contact.id,
+                                    mimeType = ContactMimeTypes.PHOTO,
+                                    rawValue = cleanPhotoUri,
+                                    normalizedValue = cleanPhotoUri
+                                )
+                            )
+                        } else {
+                            emptyList()
+                        }
+                    contactDao.insert(
+                        contact.copy(
+                            name = contact.effectiveName,
+                            phone = contact.primaryPhone.orEmpty(),
+                            email = contact.primaryEmail.orEmpty(),
+                            notes = contact.resolvedNotes,
+                            fields = updatedFields,
+                            photoUri = cleanPhotoUri,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+                _statusMessage.value = if (cleanPhotoUri != null) {
+                    "تصویر مخاطب ذخیره شد."
+                } else {
+                    "تصویر مخاطب حذف شد."
+                }
+            } catch (e: Exception) {
+                _errorMessage.value = "خطا در ذخیره تصویر مخاطب: ${e.localizedMessage ?: "نامشخص"}"
             } finally {
                 _isLoading.value = false
             }
@@ -282,7 +412,8 @@ class ContactViewModel(
         name: String,
         phone: String,
         email: String,
-        notes: String
+        notes: String,
+        photoUri: String? = null
     ): Contact {
         val fields = mutableListOf<ContactField>()
         if (phone.isNotBlank()) {
@@ -317,6 +448,17 @@ class ContactViewModel(
                 )
             )
         }
+        val cleanPhotoUri = photoUri?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanPhotoUri != null) {
+            fields.add(
+                ContactField(
+                    contactId = id,
+                    mimeType = ContactMimeTypes.PHOTO,
+                    rawValue = cleanPhotoUri,
+                    normalizedValue = cleanPhotoUri
+                )
+            )
+        }
 
         return Contact(
             name = name,
@@ -327,7 +469,8 @@ class ContactViewModel(
             displayName = name,
             normalizedName = RtlUtils.normalizePersianText(name),
             fields = fields,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = System.currentTimeMillis(),
+            photoUri = cleanPhotoUri
         )
     }
 

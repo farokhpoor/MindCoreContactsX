@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ContentCopy
@@ -60,11 +62,11 @@ fun ContactDetailBottomSheet(
     contact: Contact,
     onDismiss: () -> Unit,
     onSendSmsClick: (Contact) -> Unit,
-    onDeleteClick: (() -> Unit)? = null
+    onDeleteClick: (() -> Unit)? = null,
+    onPhotoChanged: ((String?) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
-    val initial = contact.displayName.trim().take(1).uppercase()
     val primaryPhone = contact.primaryPhone ?: "---"
 
     ModalBottomSheet(
@@ -76,24 +78,29 @@ fun ContactDetailBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Glowing Avatar & Display Name
-            Box(
-                modifier = Modifier
-                    .size(80.dp)
-                    .clip(CircleShape)
-                    .background(CyberCyanGradient)
-                    .border(2.dp, DarkPrimary, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = initial.ifBlank { "?" },
-                    color = Color.Black,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 32.sp
+            // Contact Photo Avatar (with inline Camera/Gallery picker when editable)
+            if (onPhotoChanged != null) {
+                ContactPhotoPickerSection(
+                    name = contact.effectiveName,
+                    photoUri = contact.resolvedPhotoUri,
+                    onPhotoSelected = onPhotoChanged,
+                    avatarSize = 84.dp
+                )
+            } else {
+                ContactAvatar(
+                    name = contact.effectiveName,
+                    photoUri = contact.resolvedPhotoUri,
+                    size = 84.dp,
+                    fontSize = 32.sp,
+                    containerBrush = CyberCyanGradient,
+                    contentColor = Color.Black,
+                    borderColor = DarkPrimary,
+                    borderWidth = 2.dp
                 )
             }
 
