@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -44,6 +46,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,19 +54,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -74,9 +84,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mindcorecontactsx.core.designsystem.DarkPrimary
 import com.mindcorecontactsx.core.model.Contact
 
+import kotlinx.coroutines.launch
+
 /**
  * Jetpack Compose screen that displays local Room contacts in a [LazyColumn],
- * reactively observing the [ContactViewModel] Flow streams.
+ * reactively observing the [ContactViewModel] Flow streams with Material3 swipe-to-delete.
  */
 @Composable
 fun ContactListScreen(
@@ -87,16 +99,41 @@ fun ContactListScreen(
     val contacts by viewModel.contacts.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
 
     var showAddDialog by remember { mutableStateOf(false) }
     var editingContact by remember { mutableStateOf<Contact?>(null) }
     var detailContact by remember { mutableStateOf<Contact?>(null) }
+    var suppressNextStatusSnackbar by remember { mutableStateOf(false) }
+
+    fun deleteContactWithUndo(contact: Contact) {
+        suppressNextStatusSnackbar = true
+        viewModel.deleteContact(contact)
+        coroutineScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val label = contact.effectiveName.ifBlank { "مخاطب" }
+            val result = snackbarHostState.showSnackbar(
+                message = "«$label» حذف شد",
+                actionLabel = "بازگردانی",
+                withDismissAction = true,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.insertContact(contact)
+            }
+        }
+    }
 
     LaunchedEffect(uiState.statusMessage, uiState.errorMessage) {
         val message = uiState.errorMessage ?: uiState.statusMessage
         if (!message.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(message)
-            viewModel.clearMessages()
+            if (suppressNextStatusSnackbar && uiState.errorMessage == null) {
+                suppressNextStatusSnackbar = false
+                viewModel.clearMessages()
+            } else {
+                snackbarHostState.showSnackbar(message)
+                viewModel.clearMessages()
+            }
         }
     }
 
@@ -270,13 +307,19 @@ fun ContactListScreen(
                         items = contacts,
                         key = { it.id }
                     ) { contact ->
-                        RoomContactListCard(
-                            contact = contact,
-                            context = context,
-                            onClick = { detailContact = contact },
-                            onEditClick = { editingContact = contact },
-                            onDeleteClick = { viewModel.deleteContact(contact) }
-                        )
+                        SwipeToDeleteContactContainer(
+                            contactId = contact.id,
+                            onDelete = { deleteContactWithUndo(contact) },
+                            modifier = Modifier.animateItem()
+                        ) {
+                            RoomContactListCard(
+                                contact = contact,
+                                context = context,
+                                onClick = { detailContact = contact },
+                                onEditClick = { editingContact = contact },
+                                onDeleteClick = { deleteContactWithUndo(contact) }
+                            )
+                        }
                     }
                 }
             }
@@ -323,6 +366,103 @@ fun ContactListScreen(
             }
         )
     }
+}
+
+/**
+ * Reusable Material3 [SwipeToDismissBox] wrapper enabling End-to-Start swipe-to-delete
+ * with animated error background and scaling delete icon for contact list cards.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SwipeToDeleteContactContainer(
+    contactId: String,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    var hasTriggeredDelete by remember(contactId) { mutableStateOf(false) }
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { targetValue ->
+            targetValue == SwipeToDismissBoxValue.EndToStart
+        }
+    )
+
+    LaunchedEffect(dismissState.currentValue) {
+        if (dismissState.currentValue == SwipeToDismissBoxValue.EndToStart && !hasTriggeredDelete) {
+            hasTriggeredDelete = true
+            onDelete()
+        }
+    }
+
+    SwipeToDismissBox(
+        state = dismissState,
+        modifier = modifier.fillMaxWidth(),
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = true,
+        backgroundContent = {
+            val isSwipingToDelete =
+                dismissState.targetValue == SwipeToDismissBoxValue.EndToStart ||
+                    dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            val backgroundColor by animateColorAsState(
+                targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.errorContainer
+                },
+                label = "swipe_delete_bg_color"
+            )
+            val contentColor by animateColorAsState(
+                targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
+                    MaterialTheme.colorScheme.onError
+                } else {
+                    MaterialTheme.colorScheme.onErrorContainer
+                },
+                label = "swipe_delete_content_color"
+            )
+            val iconScale by animateFloatAsState(
+                targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
+                    1.2f
+                } else {
+                    0.9f
+                },
+                label = "swipe_delete_icon_scale"
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        if (isSwipingToDelete) backgroundColor else Color.Transparent
+                    )
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                if (isSwipingToDelete) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "حذف",
+                            color = contentColor,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "حذف مخاطب",
+                            tint = contentColor,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .scale(iconScale)
+                        )
+                    }
+                }
+            }
+        },
+        content = { content() }
+    )
 }
 
 @Composable

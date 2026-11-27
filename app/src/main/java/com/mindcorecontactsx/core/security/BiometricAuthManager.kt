@@ -32,38 +32,46 @@ class BiometricAuthManager(
     }
 
     fun getBiometricStatus(): BiometricStatus {
-        val strongResult = biometricManager.canAuthenticate(Authenticators.BIOMETRIC_STRONG)
-        if (strongResult == BiometricManager.BIOMETRIC_SUCCESS) {
-            return BiometricStatus.AVAILABLE_STRONG
-        }
+        return try {
+            val strongResult = biometricManager.canAuthenticate(Authenticators.BIOMETRIC_STRONG)
+            if (strongResult == BiometricManager.BIOMETRIC_SUCCESS) {
+                return BiometricStatus.AVAILABLE_STRONG
+            }
 
-        val combinedAuthenticators = deviceCredentialCombinedAuthenticators()
-        val combinedResult = biometricManager.canAuthenticate(combinedAuthenticators)
-        if (combinedResult == BiometricManager.BIOMETRIC_SUCCESS) {
-            return BiometricStatus.AVAILABLE_WEAK_OR_CREDENTIAL
-        }
+            val combinedAuthenticators = deviceCredentialCombinedAuthenticators()
+            val combinedResult = biometricManager.canAuthenticate(combinedAuthenticators)
+            if (combinedResult == BiometricManager.BIOMETRIC_SUCCESS) {
+                return BiometricStatus.AVAILABLE_WEAK_OR_CREDENTIAL
+            }
 
-        val weakOrCredResult = biometricManager.canAuthenticate(
-            Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL
-        )
-        if (weakOrCredResult == BiometricManager.BIOMETRIC_SUCCESS) {
-            return BiometricStatus.AVAILABLE_WEAK_OR_CREDENTIAL
-        }
+            val weakOrCredResult = biometricManager.canAuthenticate(
+                Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL
+            )
+            if (weakOrCredResult == BiometricManager.BIOMETRIC_SUCCESS) {
+                return BiometricStatus.AVAILABLE_WEAK_OR_CREDENTIAL
+            }
 
-        return when (combinedResult) {
-            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> BiometricStatus.NONE_ENROLLED
-            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> BiometricStatus.NO_HARDWARE
-            BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> BiometricStatus.HARDWARE_UNAVAILABLE
-            BiometricManager.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED -> BiometricStatus.SECURITY_UPDATE_REQUIRED
-            else -> BiometricStatus.UNSUPPORTED
+            when (combinedResult) {
+                BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> BiometricStatus.NONE_ENROLLED
+                BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> BiometricStatus.NO_HARDWARE
+                BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> BiometricStatus.HARDWARE_UNAVAILABLE
+                BiometricManager.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED -> BiometricStatus.SECURITY_UPDATE_REQUIRED
+                else -> BiometricStatus.UNSUPPORTED
+            }
+        } catch (_: Throwable) {
+            BiometricStatus.UNSUPPORTED
         }
     }
 
     fun canAuthenticate(): Boolean = getBiometricStatus().canUseSystemPrompt
 
     fun canUseDeviceCredential(): Boolean {
-        return biometricManager.canAuthenticate(Authenticators.DEVICE_CREDENTIAL) ==
-            BiometricManager.BIOMETRIC_SUCCESS
+        return try {
+            biometricManager.canAuthenticate(Authenticators.DEVICE_CREDENTIAL) ==
+                BiometricManager.BIOMETRIC_SUCCESS
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     /**
@@ -219,8 +227,17 @@ class BiometricAuthManager(
             .setConfirmationRequired(false)
             .build()
 
-        val biometricPrompt = BiometricPrompt(activity, executor, callback)
-        biometricPrompt.authenticate(promptInfo, cryptoObject)
+        try {
+            val biometricPrompt = BiometricPrompt(activity, executor, callback)
+            biometricPrompt.authenticate(promptInfo, cryptoObject)
+        } catch (t: Throwable) {
+            onResult(
+                BiometricAuthResult.Error(
+                    errorCode = BiometricPrompt.ERROR_UNABLE_TO_PROCESS,
+                    message = t.localizedMessage ?: "امکان اجرای پنجره بیومتریک روی این دستگاه وجود ندارد."
+                )
+            )
+        }
     }
 
     private fun launchStandardPrompt(
@@ -296,8 +313,17 @@ class BiometricAuthManager(
             builder.setNegativeButtonText("انصراف")
         }
 
-        val biometricPrompt = BiometricPrompt(activity, executor, callback)
-        biometricPrompt.authenticate(builder.build())
+        try {
+            val biometricPrompt = BiometricPrompt(activity, executor, callback)
+            biometricPrompt.authenticate(builder.build())
+        } catch (t: Throwable) {
+            onResult(
+                BiometricAuthResult.Error(
+                    errorCode = BiometricPrompt.ERROR_UNABLE_TO_PROCESS,
+                    message = t.localizedMessage ?: "امکان اجرای پنجره احراز هویت روی این دستگاه وجود ندارد."
+                )
+            )
+        }
     }
 
     /**

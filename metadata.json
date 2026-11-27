@@ -1,0 +1,5 @@
+{
+  "name": "MindCore Contacts X",
+  "description": "Smart Persian & RTL Android contact manager with biometric authentication, Room local persistence, Private Vault, and encrypted backups.",
+  "requestFramePermissions": []
+}

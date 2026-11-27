@@ -40,7 +40,7 @@ class SecurityPreferencesStore(context: Context) {
                 EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             // Safe fallback only if Keystore MasterKey fails on an uninitialized emulator image
             appContext.getSharedPreferences(FALLBACK_PREFS_NAME, Context.MODE_PRIVATE)
         }

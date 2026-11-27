@@ -51,6 +51,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +62,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +76,7 @@ import androidx.core.content.ContextCompat
 import com.mindcorecontactsx.core.designsystem.CyberCyanGradient
 import com.mindcorecontactsx.core.designsystem.DarkPrimary
 import com.mindcorecontactsx.core.model.Contact
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,9 +91,32 @@ fun ContactsScreen(
         roomState?.contacts?.map { it.id }?.toSet().orEmpty()
     }
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     var selectedContactForDetail by remember { mutableStateOf<Contact?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showLocalRoomOnly by remember { mutableStateOf(false) }
+
+    fun deleteContactWithUndo(contact: Contact) {
+        val wasPersisted = contact.id in roomContactIds || viewModel.isPersistedContact(contact.id)
+        viewModel.deleteContact(contact)
+        if (wasPersisted && contactViewModel != null) {
+            contactViewModel.deleteContact(contact)
+        }
+        coroutineScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val label = contact.effectiveName.ifBlank { "مخاطب" }
+            val result = snackbarHostState.showSnackbar(
+                message = "«$label» حذف شد",
+                actionLabel = "بازگردانی",
+                withDismissAction = true,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.restoreContact(contact, wasPersisted = wasPersisted)
+            }
+        }
+    }
 
     var hasReadPermission by remember {
         mutableStateOf(
@@ -147,6 +176,7 @@ fun ContactsScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showAddDialog = true },
@@ -363,11 +393,17 @@ fun ContactsScreen(
                             items = state.contacts,
                             key = { it.id }
                         ) { contact ->
-                            ContactItemCard(
-                                contact = contact,
-                                context = context,
-                                onClick = { selectedContactForDetail = contact }
-                            )
+                            SwipeToDeleteContactContainer(
+                                contactId = contact.id,
+                                onDelete = { deleteContactWithUndo(contact) },
+                                modifier = Modifier.animateItem()
+                            ) {
+                                ContactItemCard(
+                                    contact = contact,
+                                    context = context,
+                                    onClick = { selectedContactForDetail = contact }
+                                )
+                            }
                         }
                     }
                 }

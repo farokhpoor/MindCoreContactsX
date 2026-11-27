@@ -35,6 +35,7 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
 
     private var providerContacts: List<Contact> = emptyList()
     private var persistedContacts: List<Contact> = emptyList()
+    private val dismissedProviderIds = mutableSetOf<String>()
 
     init {
         observeRoomContacts()
@@ -52,7 +53,9 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
 
     private fun mergedContacts(): List<Contact> {
         val persistedIds = persistedContacts.map { it.id }.toSet()
-        return persistedContacts + providerContacts.filterNot { it.id in persistedIds }
+        return persistedContacts + providerContacts.filterNot {
+            it.id in persistedIds || it.id in dismissedProviderIds
+        }
     }
 
     private fun refreshFilteredContacts() {
@@ -106,6 +109,33 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val newContact = ContactDraftEditor.createContactFromDraft(draft)
             persistenceRepository.upsert(newContact)
+        }
+    }
+
+    fun isPersistedContact(contactId: String): Boolean {
+        return persistedContacts.any { it.id == contactId }
+    }
+
+    fun deleteContact(contact: Contact) {
+        dismissedProviderIds.add(contact.id)
+        val wasPersisted = persistedContacts.any { it.id == contact.id }
+        persistedContacts = persistedContacts.filterNot { it.id == contact.id }
+        refreshFilteredContacts()
+        if (wasPersisted) {
+            viewModelScope.launch {
+                persistenceRepository.delete(contact.id)
+            }
+        }
+    }
+
+    fun restoreContact(contact: Contact, wasPersisted: Boolean) {
+        dismissedProviderIds.remove(contact.id)
+        if (wasPersisted) {
+            viewModelScope.launch {
+                persistenceRepository.upsert(contact)
+            }
+        } else {
+            refreshFilteredContacts()
         }
     }
 
